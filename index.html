@@ -20,6 +20,7 @@
   --matin:#D40813; --on-matin:#FFFFFF;
   --aprem:#27272C; --on-aprem:#F5F3F1;
   --sup:#FF4545; --sup-deep:#B00610; --on-sup:#FFFFFF;
+  --jaune:#FFC400; --bleue:#2D6BFF;
   --display:"Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;
   --body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   color-scheme:dark;
@@ -150,6 +151,12 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 .sheet .sub{color:var(--soft);font:500 14px/1.3 var(--body)}
 .choice{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:14px;padding:12px}
 .choice input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--sup);flex:none}
+.eq{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.eq.jaune{background:var(--jaune)}
+.eq.bleue{background:var(--bleue)}
+.btn.team{font:700 22px/1 var(--display);text-transform:uppercase;letter-spacing:.03em;padding:22px 12px}
+.btn.team.jaune{background:var(--jaune);color:#1C1500}
+.btn.team.bleue{background:var(--bleue);color:#FFFFFF}
 .choice b{display:block;font:600 16px/1.25 var(--body)}
 .choice span{font:400 13px/1.35 var(--body);color:var(--soft)}
 fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
@@ -206,6 +213,7 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
         </div>
         <p class="hint" id="qHint">Tape, ou dicte avec le micro du clavier. Sans jour précisé, ça compte pour aujourd'hui.</p>
       </form>
+      <div class="card" id="nudge" hidden style="display:none"><p class="hint" id="nudgeTxt"></p><button class="btn ghost" type="button" id="nudgeBtn">Sauvegarder maintenant</button></div>
       <div id="hist"></div>
     </section>
   </main>
@@ -234,19 +242,30 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
   </form>
 </dialog>
 
+<dialog id="dlgTeam" aria-labelledby="tTitle">
+  <div class="sheet">
+    <h3 id="tTitle">Tu es dans quelle équipe ?</h3>
+    <p class="sub">Les deux équipes ont les mêmes semaines, avec les postes inversés. Tu pourras changer plus tard dans les réglages.</p>
+    <div class="btn-row">
+      <button class="btn team jaune" type="button" data-team="0">Équipe jaune</button>
+      <button class="btn team bleue" type="button" data-team="1">Équipe bleue</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlgSet" aria-labelledby="sTitle">
   <div class="sheet">
     <h3 id="sTitle">Réglages</h3>
     <fieldset>
       <legend>Mon équipe</legend>
-      <label class="choice"><input type="radio" name="team" id="teamA" value="0"><span><b>Matin la semaine du 14 déc. 2026</b><span>Puis après-midi, et ainsi de suite chaque lundi.</span></span></label>
-      <label class="choice"><input type="radio" name="team" id="teamB" value="1"><span><b>Après-midi la semaine du 14 déc. 2026</b><span>La contre-équipe : mêmes semaines, postes inversés.</span></span></label>
+      <label class="choice"><input type="radio" name="team" id="teamA" value="0"><span><b><i class="eq jaune"></i>Équipe jaune</b><span>Du matin la semaine du 14 déc. 2026, puis après-midi, en alternance chaque lundi.</span></span></label>
+      <label class="choice"><input type="radio" name="team" id="teamB" value="1"><span><b><i class="eq bleue"></i>Équipe bleue</b><span>D'après-midi la semaine du 14 déc. 2026 : mêmes semaines, postes inversés.</span></span></label>
     </fieldset>
     <fieldset>
       <legend>Sauvegarde</legend>
       <p class="hint" id="syncTxt"></p>
       <div class="btn-row">
-        <button class="btn ghost" type="button" id="bkCopy">Copier mes heures</button>
+        <button class="btn ghost" type="button" id="bkCopy">Sauvegarder mes heures</button>
         <button class="btn ghost" type="button" id="bkShow">Restaurer</button>
       </div>
       <div id="bkBox" hidden style="display:none;flex-direction:column;gap:8px">
@@ -292,7 +311,7 @@ const range = mon => { const a = parts(mon), b = parts(mon + 6);
 
 /* ---------- Données ---------- */
 let S = { team: 0, teamT: 0, log: {} };      // log : { "2026-12-17": { m: minutes, t: horodatage } }
-let canStore = true;
+let canStore = true, askedKeep = false;
 const okEntry = e => e && typeof e.m === "number" && isFinite(e.m) && typeof e.t === "number" && isFinite(e.t) && Math.abs(e.m) <= 720;
 /* Fusion « le plus récent gagne », jour par jour. Rend ce que l'autre côté n'a pas encore. */
 function mergeIn(r) {
@@ -319,6 +338,10 @@ function load() {
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify({ app: "postes2x8", v: 1, team: S.team, teamT: S.teamT, log: S.log })); canStore = true; }
   catch (e) { canStore = false; }
+  if (!askedKeep && canStore) {
+    askedKeep = true;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+  }
 }
 const minOf = n => { const e = S.log[keyOf(n)]; return e ? e.m : 0; };
 const base = n => parts(n).wd < 5 ? BASE : 0;
@@ -393,7 +416,7 @@ function renderPoste() {
     <div class="total"><strong class="${sup === 0 ? "zero" : ""}">${sup === 0 ? "0,00 h" : signed(sup)}</strong>
     <span>${tm ? "Pointage du jour : " + dec(base(today) + hund(tm)) + " h" : "Base " + BASE + " h par jour"}</span></div>
     <button class="btn" type="button" data-go="heures-sup" data-focus="q">Ajouter des minutes</button>`;
-  $("teamLine").textContent = (S.team ? "Contre-équipe" : "Équipe de référence") + " · base " + BASE + " h par jour";
+  $("teamLine").innerHTML = `<i class="eq ${S.team ? "bleue" : "jaune"}"></i>Équipe ${S.team ? "bleue" : "jaune"} · base ${BASE} h par jour`;
 }
 function fitWord() {
   const el = $("word"); if (!el || !el.clientWidth) return;
@@ -462,7 +485,7 @@ function renderSup() {
   }
   $("hist").innerHTML = hist;
 }
-function renderAll() { renderPoste(); renderCal(); renderSup(); }
+function renderAll() { renderPoste(); renderCal(); renderSup(); renderNudge(); }
 
 /* ---------- Navigation ---------- */
 const TABS = ["poste", "calendrier", "heures-sup"];
@@ -538,49 +561,78 @@ $("dMin").addEventListener("input", dayPreview);
 $("fDay").addEventListener("submit", e => {
   e.preventDefault();
   const m = dayPreview(); if (m === null) return;
-  if (m !== minOf(dayOpen)) setDay(dayOpen, m);
+  if (m !== minOf(dayOpen)) changed(dayOpen, m);
   $("dlgDay").close();
 });
-$("dClear").addEventListener("click", () => { setDay(dayOpen, 0); $("dlgDay").close(); });
+$("dClear").addEventListener("click", () => { changed(dayOpen, 0); $("dlgDay").close(); });
+function changed(n, m) {
+  const prev = setDay(n, m), p = parts(n); undo = { day: n, prev };
+  toast(`${JC[p.wd]} ${p.d} : ${m ? signed(hund(m)) + " enregistré" : "heures sup effacées"}`, true);
+}
 $("dClose").addEventListener("click", () => $("dlgDay").close());
 
 /* ---------- Réglages et sauvegarde ---------- */
 let cloud = "local";
+const BK = "postes2x8.bk";
+const lastBk = () => { try { return +localStorage.getItem(BK) || 0; } catch (e) { return 0; } };
+const bkLabel = () => { const t = lastBk(); if (!t) return "jamais"; const d = new Date(t), q = parts(dn(d.getFullYear(), d.getMonth() + 1, d.getDate())); return "le " + q.d + " " + MOISC[q.m - 1] + " " + q.y; };
+const entries = () => Object.keys(S.log).filter(k => S.log[k].m).length;
+let topLevel = false; try { topLevel = self === top; } catch (e) {}
+const iosTab = topLevel && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
 function syncText() {
   $("syncTxt").textContent = !canStore
-    ? "Ce navigateur refuse d'enregistrer : tes heures disparaîtront en fermant la page. Copie-les avant de partir."
-    : cloud === "on" ? "Tes heures sont gardées sur ce téléphone et sur ton compte Claude."
-    : "Tes heures sont gardées sur ce téléphone seulement. Copie-les de temps en temps pour ne rien perdre.";
+    ? "Ce navigateur refuse d'enregistrer : tes heures disparaîtront en fermant la page. Sauvegarde-les avant de partir."
+    : (cloud === "on" ? "Tes heures sont gardées sur ce téléphone et sur ton compte Claude."
+      : "Tes heures sont gardées sur ce téléphone seulement : si tu vides les données du navigateur, désinstalles l'appli ou changes de téléphone, elles partent.")
+      + " Dernière sauvegarde : " + bkLabel() + ".";
+  renderNudge();
 }
+function renderNudge() {
+  const n = $("nudge"), t = lastBk(), late = t ? Date.now() - t > 30 * DAY : entries() >= 3;
+  const on = iosTab || (!canStore && entries() > 0) || (late && entries() > 0 && cloud !== "on");
+  n.hidden = !on; n.style.display = on ? "flex" : "none";
+  $("nudgeTxt").textContent = iosTab
+    ? "Sur iPhone, installe l'appli : bouton Partager, puis « Sur l'écran d'accueil ». Dans Safari seul, tes heures peuvent s'effacer après 7 jours sans visite. L'appli installée démarre vide : sauvegarde ici, restaure là-bas."
+    : "Tes heures ne sont gardées que sur ce téléphone. Dernière sauvegarde : " + bkLabel() + ".";
+}
+function markBk() { try { localStorage.setItem(BK, String(Date.now())); } catch (e) {} syncText(); }
 $("btnSet").addEventListener("click", () => {
   $("teamA").checked = S.team === 0; $("teamB").checked = S.team === 1;
   syncText(); $("bkMsg").textContent = ""; box(false);
   $("dlgSet").showModal();
 });
 $("sClose").addEventListener("click", () => $("dlgSet").close());
-for (const id of ["teamA", "teamB"]) $(id).addEventListener("change", e => {
-  if (!e.target.checked) return;
-  S.team = +e.target.value; S.teamT = Date.now(); save(); pushCloud({ team: S.team, teamT: S.teamT }); renderAll();
-});
+function setTeam(t) { S.team = t; S.teamT = Date.now(); save(); pushCloud({ team: S.team, teamT: S.teamT }); renderAll(); }
+for (const id of ["teamA", "teamB"]) $(id).addEventListener("change", e => { if (e.target.checked) setTeam(+e.target.value); });
+$("dlgTeam").addEventListener("cancel", e => e.preventDefault());
+$("dlgTeam").addEventListener("click", e => { const b = e.target.closest("[data-team]"); if (b) { setTeam(+b.dataset.team); $("dlgTeam").close(); } });
 const backup = () => JSON.stringify({ app: "postes2x8", v: 1, team: S.team, teamT: S.teamT, log: S.log });
 function box(on, mode) {
   const b = $("bkBox"); b.hidden = !on; b.style.display = on ? "flex" : "none";
   if (!on) return;
   $("bkDo").hidden = mode !== "in";
-  $("bkLab").textContent = mode === "in" ? "Colle ici le texte copié depuis l'autre téléphone :" : "Copie ce texte et garde-le quelque part :";
+  $("bkLab").textContent = mode === "in" ? "Colle ici le texte de ta sauvegarde :" : "Copie ce texte et garde-le quelque part :";
   $("bkTxt").readOnly = mode !== "in"; $("bkTxt").value = mode === "in" ? "" : backup();
   if (mode !== "in") { $("bkTxt").focus(); $("bkTxt").select(); }
 }
 $("bkCopy").addEventListener("click", () => {
   const t = backup();
-  const fail = () => { box(true, "out"); $("bkMsg").textContent = "La copie automatique est bloquée ici : copie le texte à la main."; };
-  try { navigator.clipboard.writeText(t).then(() => { box(false); $("bkMsg").textContent = "Copié. Colle-le dans une note ou un message à toi-même."; }, fail); }
-  catch (e) { fail(); }
+  const manual = () => { box(true, "out"); $("bkMsg").textContent = "Copie ce texte à la main et garde-le quelque part (note, message à toi-même)."; };
+  const copy = () => {
+    try { navigator.clipboard.writeText(t).then(() => { box(false); markBk(); $("bkMsg").textContent = "Copié. Colle-le dans une note ou un message à toi-même : c'est ce texte qui permet de tout restaurer."; }, manual); }
+    catch (e) { manual(); }
+  };
+  if (topLevel && navigator.share) {
+    navigator.share({ title: "Sauvegarde heures sup", text: t }).then(
+      () => { box(false); markBk(); $("bkMsg").textContent = "Envoyé. Garde ce message : c'est lui qui permet de tout restaurer."; },
+      err => { if (!err || err.name !== "AbortError") copy(); });
+  } else copy();
 });
+$("nudgeBtn").addEventListener("click", () => $("btnSet").click());
 $("bkShow").addEventListener("click", () => { box(true, "in"); $("bkMsg").textContent = ""; });
 $("bkDo").addEventListener("click", () => {
   let r = null;
-  try { r = JSON.parse($("bkTxt").value); } catch (e) {}
+  try { const v = $("bkTxt").value, a = v.indexOf("{"), z = v.lastIndexOf("}"); r = JSON.parse(v.slice(a, z + 1)); } catch (e) {}
   if (!r || r.app !== "postes2x8" || typeof r.log !== "object") { $("bkMsg").textContent = "Ce texte n'est pas une sauvegarde de cette appli. Recopie-le en entier."; return; }
   const res = mergeIn(r); save(); pushCloud(mergeCloudPatch()); renderAll();
   $("teamA").checked = S.team === 0; $("teamB").checked = S.team === 1;
@@ -627,7 +679,7 @@ async function initCloud() {
       if (snap.metadata && snap.metadata.fromCache) return;     // on attend la vraie réponse
       const res = mergeIn(snap.exists ? snap.data() : null);
       sync.exists = snap.exists; sync.ready = true; cloud = "on"; syncText();
-      if (res.changed) { save(); renderAll(); }
+      if (res.changed) { save(); renderAll(); if (S.teamT && $("dlgTeam").open) $("dlgTeam").close(); }
       const p = res.push;
       if (Object.keys(p.log).length || p.teamT) pushCloud(p);
     }, () => { sync.ready = false; sync.ref = null; cloud = "local"; syncText(); });
@@ -640,6 +692,7 @@ function start(saved) {
   const h = location.hash.slice(1);
   show(TABS.includes(h) ? h : (saved && TABS.includes(saved.tab) ? saved.tab : "poste"));
   if (saved && typeof saved.draft === "string") $("q").value = saved.draft;
+  if (!S.teamT) $("dlgTeam").showModal();
   initCloud();
   setInterval(() => { const t = todayDn(); if (t !== today) { today = t; renderAll(); } }, 30000);
   document.addEventListener("visibilitychange", () => { const t = todayDn(); if (!document.hidden && t !== today) { today = t; renderAll(); } });
