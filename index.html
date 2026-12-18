@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Postes et heures sup</title>
+<meta name="claude:search" content="Application pour une équipe en 2×8 : elle affiche le poste de la semaine (matin ou après-midi), un calendrier des semaines à venir en bandes de couleur, et un relevé des heures supplémentaires par semaine en heures décimales. On y saisit ou dicte des minutes en plus, sur une base de 7 h par jour. Planning de poste, calendrier d'équipe, compteur d'heures sup, pointage.">
+<meta name="theme-color" content="#E6F1F0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Postes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Plan : une appli de poche en trois écrans. La couleur dit le poste (ambre = matin, pétrole = après-midi),
+   le rouge est réservé aux heures sup. Grands mots condensés façon signalétique d'atelier, chiffres alignés. */
+:root{
+  --ground:#E6F1F0; --panel:#FFFFFF; --ink:#0C2B31; --soft:#4A666B; --line:#C3D8D7;
+  --matin:#FFC23D; --on-matin:#2B1C00;
+  --aprem:#17657A; --on-aprem:#F1FBFC;
+  --sup:#C8102E; --on-sup:#FFFFFF; --sup-soft:#FBE3E7;
+  --display:"Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --ground:#071E23; --panel:#0F2F36; --ink:#E7F4F4; --soft:#93B3B7; --line:#21474F;
+    --matin:#FFC23D; --on-matin:#2B1C00;
+    --aprem:#2A8AA4; --on-aprem:#041B21;
+    --sup:#FF6B7D; --on-sup:#2A0008; --sup-soft:#3A1A22;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#071E23; --panel:#0F2F36; --ink:#E7F4F4; --soft:#93B3B7; --line:#21474F;
+  --matin:#FFC23D; --on-matin:#2B1C00;
+  --aprem:#2A8AA4; --on-aprem:#041B21;
+  --sup:#FF6B7D; --on-sup:#2A0008; --sup-soft:#3A1A22;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--ground);color:var(--ink);font:400 16px/1.45 var(--body);-webkit-text-size-adjust:100%;
+  display:flex;justify-content:center;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.app{width:100%;max-width:520px;height:100%;display:flex;flex-direction:column;min-width:0}
+
+/* En-tête */
+.top{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;flex:none}
+.brand{flex:1;min-width:0;font:700 22px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
+.brand small{display:block;font:500 12px/1.3 var(--body);letter-spacing:0;text-transform:none;color:var(--soft);margin-top:3px}
+.icon-btn{flex:none;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:var(--panel);display:grid;place-items:center}
+.icon-btn svg{width:22px;height:22px}
+
+/* Zone défilante */
+main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 16px 24px;-webkit-overflow-scrolling:touch}
+.view[hidden]{display:none}
+.view{display:flex;flex-direction:column;gap:16px;padding-top:4px}
+h2{font:700 15px/1.2 var(--body);margin:0;color:var(--soft);text-transform:uppercase;letter-spacing:.08em}
+
+/* Écran Poste */
+.hero{border-radius:22px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.matin{background:var(--matin);color:var(--on-matin)}
+.aprem{background:var(--aprem);color:var(--on-aprem)}
+.eyebrow{margin:0;font:600 14px/1.2 var(--body);letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+.poste{margin:0;font:800 150px/.86 var(--display);text-transform:uppercase;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}
+.lede{margin:2px 0 8px;font:500 16px/1.35 var(--body)}
+.strip{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.strip li{display:flex;flex-direction:column;align-items:center;gap:4px;font:600 12px/1 var(--body)}
+.strip b{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;font:700 20px/1 var(--display);font-variant-numeric:tabular-nums}
+.strip .we{opacity:.6}
+.matin .today b,.matin .jour.today .n{background:var(--on-matin);color:var(--matin)}
+.aprem .today b,.aprem .jour.today .n{background:var(--on-aprem);color:var(--aprem)}
+.strip .today{opacity:1}
+
+.suite{display:flex;flex-direction:column;gap:6px}
+.band{display:flex;align-items:baseline;gap:10px;border-radius:12px;padding:10px 14px}
+.band b{font:700 22px/1 var(--display);text-transform:uppercase;letter-spacing:.02em;flex:1}
+.band span{font:500 14px/1.2 var(--body);font-variant-numeric:tabular-nums}
+.band em{font:600 12px/1 var(--body);font-style:normal;opacity:.8}
+.link{align-self:flex-start;background:none;border:0;padding:8px 0;font:600 15px/1.2 var(--body);color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+
+.card{background:var(--panel);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.total{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.total strong{font:800 56px/.9 var(--display);color:var(--sup);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.total strong.zero{color:var(--soft)}
+.total span{font:500 14px/1.3 var(--body);color:var(--soft)}
+.btn{border:0;border-radius:14px;background:var(--ink);color:var(--ground);font:600 16px/1 var(--body);padding:14px 18px;min-height:48px}
+.btn.ghost{background:none;color:var(--ink);border:1.5px solid var(--line)}
+.btn.danger{background:none;color:var(--sup);border:1.5px solid var(--sup)}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+.btn-row .btn{flex:1}
+
+/* Écran Calendrier */
+.legend{display:flex;gap:14px;flex-wrap:wrap;font:500 13px/1.2 var(--body);color:var(--soft);align-items:center}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px}
+.legend .pill{margin-right:5px}
+.cal-head{position:sticky;top:0;z-index:2;background:var(--ground);display:grid;grid-template-columns:52px repeat(7,1fr);
+  padding:8px 0 6px;font:600 12px/1 var(--body);color:var(--soft);text-align:center;margin:0 0 -10px}
+.cal-head button{grid-column:1;background:none;border:0;padding:0;font:600 12px/1 var(--body);color:var(--ink);text-decoration:underline;text-align:left}
+#cal{display:flex;flex-direction:column;gap:6px}
+.mois{margin:14px 0 2px;font:700 24px/1 var(--display);text-transform:uppercase;letter-spacing:.03em}
+.sem{display:grid;grid-template-columns:52px repeat(7,1fr);border-radius:12px;scroll-margin-top:32px}
+.sem.past{opacity:.5}
+.tag{display:flex;flex-direction:column;justify-content:center;gap:3px;padding-left:10px}
+.tag b{font:700 17px/1 var(--display);font-variant-numeric:tabular-nums}
+.tag span{font:600 11px/1 var(--body)}
+.jour{background:none;border:0;padding:6px 0 5px;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:10px}
+.jour .n{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;font:600 18px/1 var(--display);font-variant-numeric:tabular-nums}
+.jour.we .n{opacity:.6}
+.jour.today .n{opacity:1}
+.jour small{font:600 9px/1 var(--body);height:9px;text-transform:lowercase}
+.pill{display:inline-block;background:var(--panel);color:var(--sup);font:600 10px/14px var(--body);height:14px;border-radius:5px;padding:0 4px;font-variant-numeric:tabular-nums}
+.pill:empty{visibility:hidden}
+
+/* Écran Heures sup */
+.form label{font:600 14px/1.2 var(--body)}
+.field-row{display:flex;gap:8px}
+input[type=text],textarea{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:14px;background:var(--ground);padding:12px 14px;font:500 17px/1.3 var(--body)}
+textarea{width:100%;min-height:92px;font:400 13px/1.4 ui-monospace,Menlo,Consolas,monospace;resize:vertical}
+.hint{margin:0;font:400 13px/1.4 var(--body);color:var(--soft)}
+.hint.err{color:var(--sup);font-weight:600}
+.bars{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end}
+.bar{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.bar .v{font:600 11px/1 var(--body);color:var(--sup);height:11px;font-variant-numeric:tabular-nums}
+.bar .col{width:100%;display:flex;flex-direction:column;justify-content:flex-end;height:120px}
+.bar .ot{background:var(--sup);border-radius:5px 5px 0 0}
+.bar .base{background:var(--line);border-radius:5px}
+.bar .ot + .base{border-radius:0 0 5px 5px}
+.bar.today .base{background:var(--ink)}
+.bar .l{font:600 12px/1 var(--body);color:var(--soft)}
+.bar.today .l{color:var(--ink);font-weight:700}
+.week{display:flex;flex-direction:column}
+.week-head{display:flex;align-items:baseline;gap:8px;padding:10px 0 6px;border-bottom:2px solid var(--ink)}
+.week-head b{font:700 20px/1 var(--display);text-transform:uppercase;letter-spacing:.02em}
+.week-head span{flex:1;font:500 13px/1.2 var(--body);color:var(--soft)}
+.week-head strong{font:700 20px/1 var(--display);color:var(--sup);font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.entry{display:flex;align-items:baseline;gap:8px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 0;text-align:left}
+.entry span{flex:1;font:500 15px/1.2 var(--body)}
+.entry small{font:400 13px/1.2 var(--body);color:var(--soft);font-variant-numeric:tabular-nums}
+.entry strong{font:600 15px/1.2 var(--body);color:var(--sup);font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
+.empty{margin:0;color:var(--soft);font:400 15px/1.45 var(--body)}
+
+/* Onglets */
+.tabs{flex:none;display:grid;grid-template-columns:repeat(3,1fr);background:var(--panel);border-top:1px solid var(--line);
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.tabs a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border-radius:12px;color:var(--soft);text-decoration:none;font:600 12px/1 var(--body)}
+.tabs svg{width:24px;height:24px}
+.tabs a[aria-current="page"]{color:var(--ink);background:var(--ground)}
+
+/* Feuilles */
+dialog{margin:auto auto 0;width:100%;max-width:520px;max-height:88%;overflow:auto;border:0;border-radius:22px 22px 0 0;
+  background:var(--panel);color:var(--ink);padding:20px 16px calc(20px + env(safe-area-inset-bottom))}
+dialog::backdrop{background:rgba(3,18,22,.6)}
+.sheet{display:flex;flex-direction:column;gap:14px}
+.sheet h3{margin:0;font:700 30px/1 var(--display);text-transform:uppercase;letter-spacing:.01em}
+.sheet p{margin:0}
+.sheet .sub{color:var(--soft);font:500 14px/1.3 var(--body)}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:14px;padding:12px}
+.choice input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--ink);flex:none}
+.choice b{display:block;font:600 16px/1.25 var(--body)}
+.choice span{font:400 13px/1.35 var(--body);color:var(--soft)}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--soft)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:5;
+  background:var(--ink);color:var(--ground);border-radius:14px;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:12px;
+  font:500 14px/1.3 var(--body);max-width:calc(100% - 32px);width:max-content}
+.toast[hidden]{display:none}
+.toast button{background:none;border:0;color:var(--matin);font:700 14px/1 var(--body);padding:8px;text-decoration:underline}
+@media (prefers-reduced-motion:no-preference){
+  .hero{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
+  @keyframes rise{from{transform:translateY(10px)}to{transform:none}}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <claude-header class="top">
+    <div class="brand">Postes 2×8<small id="teamLine">Base 7 h par jour</small></div>
+    <button class="icon-btn" id="btnSet" type="button" aria-label="Réglages et sauvegarde">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    </button>
+  </claude-header>
+
+  <main id="main">
+    <section class="view" id="v-poste">
+      <div class="hero" id="hero"></div>
+      <div class="suite" id="suite"></div>
+      <div class="card" id="resume"></div>
+    </section>
+
+    <section class="view" id="v-calendrier" hidden>
+      <div class="legend">
+        <span><i style="background:var(--matin)"></i>Matin</span>
+        <span><i style="background:var(--aprem)"></i>Après-midi</span>
+        <span><b class="pill" style="outline:1px solid var(--line)">+0,75</b>heures sup du jour</span>
+      </div>
+      <p class="hint">Touche un jour pour y noter des minutes en plus.</p>
+      <div class="cal-head"><button type="button" id="btnNow">Auj.</button><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+      <div id="cal"></div>
+    </section>
+
+    <section class="view" id="v-heures-sup" hidden>
+      <div class="card">
+        <h2 id="supTitle">Heures sup</h2>
+        <div class="total" id="supTotal"></div>
+        <div class="bars" id="bars"></div>
+      </div>
+      <form class="card form" id="fq" autocomplete="off">
+        <label for="q">Minutes en plus</label>
+        <div class="field-row">
+          <input id="q" type="text" inputmode="text" enterkeyhint="done" placeholder="45, 1h30, hier 30, lundi 20">
+          <button class="btn" type="submit">Ajouter</button>
+        </div>
+        <p class="hint" id="qHint">Tape, ou dicte avec le micro du clavier. Sans jour précisé, ça compte pour aujourd'hui.</p>
+      </form>
+      <div id="hist"></div>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Écrans">
+    <a href="#poste" data-tab="poste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 5v3M4.5 9.5l2 2M19.5 9.5l-2 2"/></svg>Poste</a>
+    <a href="#calendrier" data-tab="calendrier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendrier</a>
+    <a href="#heures-sup" data-tab="heures-sup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="13" r="7.5"/><path d="M11 9v4l2.5 2M18 3v5M15.5 5.5h5"/></svg>Heures sup</a>
+  </nav>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastTxt"></span><button type="button" id="toastUndo">Annuler</button></div>
+
+<dialog id="dlgDay" aria-labelledby="dTitle">
+  <form class="sheet" id="fDay" autocomplete="off">
+    <h3 id="dTitle"></h3>
+    <p class="sub" id="dSub"></p>
+    <label for="dMin" style="font:600 14px/1.2 var(--body)">Minutes en plus ce jour-là (total)</label>
+    <input id="dMin" type="text" inputmode="text" enterkeyhint="done" placeholder="45 ou 1h30">
+    <p class="hint" id="dHint"></p>
+    <div class="btn-row">
+      <button class="btn" type="submit">Enregistrer</button>
+      <button class="btn danger" type="button" id="dClear">Effacer</button>
+      <button class="btn ghost" type="button" id="dClose">Fermer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgSet" aria-labelledby="sTitle">
+  <div class="sheet">
+    <h3 id="sTitle">Réglages</h3>
+    <fieldset>
+      <legend>Mon équipe</legend>
+      <label class="choice"><input type="radio" name="team" id="teamA" value="0"><span><b>Matin la semaine du 14 déc. 2026</b><span>Puis après-midi, et ainsi de suite chaque lundi.</span></span></label>
+      <label class="choice"><input type="radio" name="team" id="teamB" value="1"><span><b>Après-midi la semaine du 14 déc. 2026</b><span>La contre-équipe : mêmes semaines, postes inversés.</span></span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Sauvegarde</legend>
+      <p class="hint" id="syncTxt"></p>
+      <div class="btn-row">
+        <button class="btn ghost" type="button" id="bkCopy">Copier mes heures</button>
+        <button class="btn ghost" type="button" id="bkShow">Restaurer</button>
+      </div>
+      <div id="bkBox" hidden style="display:none;flex-direction:column;gap:8px">
+        <label for="bkTxt" class="hint" id="bkLab"></label>
+        <textarea id="bkTxt" spellcheck="false"></textarea>
+        <button class="btn" type="button" id="bkDo">Restaurer ce texte</button>
+      </div>
+      <p class="hint" id="bkMsg" role="status"></p>
+    </fieldset>
+    <p class="hint">Base : 7 h du lundi au vendredi, rien le week-end. Les minutes sont converties en centièmes d'heure, comme sur le pointage (45 min = 0,75 h).</p>
+    <button class="btn" type="button" id="sClose">Fermer</button>
+  </div>
+</dialog>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const KEY = "postes2x8.v1";
+const BASE = 7;
+const ROT = ["matin", "aprem"];
+const NOM = { matin: "Matin", aprem: "Après-midi" };
+const COURT = { matin: "Matin", aprem: "Aprèm" };
+const MOIS = ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
+const MOISC = ["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+const JOURS = ["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
+const JC = ["Lun.","Mar.","Mer.","Jeu.","Ven.","Sam.","Dim."];
+const JL = ["L","M","M","J","V","S","D"];
+
+/* ---------- Dates : un jour = un entier (jours depuis 1970), sans fuseau ---------- */
+const DAY = 864e5;
+const dn = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / DAY);
+const todayDn = () => { const n = new Date(); return dn(n.getFullYear(), n.getMonth() + 1, n.getDate()); };
+const parts = n => { const d = new Date(n * DAY); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), wd: ((n + 3) % 7 + 7) % 7 }; };
+const p2 = x => String(x).padStart(2, "0");
+const keyOf = n => { const p = parts(n); return p.y + "-" + p2(p.m) + "-" + p2(p.d); };
+const fromKey = k => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(k); return m ? dn(+m[1], +m[2], +m[3]) : null; };
+const monday = n => n - parts(n).wd;
+const isoWeek = n => { const th = monday(n) + 3; return Math.floor((th - dn(parts(th).y, 1, 1)) / 7) + 1; };
+const ANCHOR = dn(2026, 12, 14);            // lundi d'une semaine du matin pour l'équipe de référence
+const range = mon => { const a = parts(mon), b = parts(mon + 6);
+  return a.m === b.m ? a.d + " – " + b.d + " " + MOISC[b.m - 1] : a.d + " " + MOISC[a.m - 1] + " – " + b.d + " " + MOISC[b.m - 1]; };
+
+/* ---------- Données ---------- */
+let S = { team: 0, teamT: 0, log: {} };      // log : { "2026-12-17": { m: minutes, t: horodatage } }
+let canStore = true;
+const okEntry = e => e && typeof e.m === "number" && isFinite(e.m) && typeof e.t === "number" && isFinite(e.t) && Math.abs(e.m) <= 720;
+/* Fusion « le plus récent gagne », jour par jour. Rend ce que l'autre côté n'a pas encore. */
+function mergeIn(r) {
+  const push = { log: {} }; let changed = false;
+  const rl = r && r.log && typeof r.log === "object" ? r.log : {};
+  for (const k of Object.keys(rl)) {
+    if (fromKey(k) === null || !okEntry(rl[k])) continue;
+    const mine = S.log[k];
+    if (!mine || rl[k].t > mine.t) { S.log[k] = { m: Math.round(rl[k].m), t: rl[k].t }; changed = true; }
+  }
+  for (const k of Object.keys(S.log)) {
+    const theirs = rl[k];
+    if (!okEntry(theirs) || S.log[k].t > theirs.t) push.log[k] = S.log[k];
+  }
+  const rt = r && typeof r.teamT === "number" ? r.teamT : 0;
+  if (r && rt > S.teamT && (r.team === 0 || r.team === 1)) { S.team = r.team; S.teamT = rt; changed = true; }
+  else if (S.teamT > rt) { push.team = S.team; push.teamT = S.teamT; }
+  return { changed, push };
+}
+function load() {
+  try { const r = JSON.parse(localStorage.getItem(KEY) || "null"); if (r) mergeIn(r); }
+  catch (e) { canStore = false; }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ app: "postes2x8", v: 1, team: S.team, teamT: S.teamT, log: S.log })); canStore = true; }
+  catch (e) { canStore = false; }
+}
+const minOf = n => { const e = S.log[keyOf(n)]; return e ? e.m : 0; };
+const base = n => parts(n).wd < 5 ? BASE : 0;
+const hund = min => Math.round(min / 60 * 100) / 100;                 // minutes → centièmes d'heure
+const r2 = x => Math.round(x * 100) / 100;
+const weekSup = mon => { let s = 0; for (let i = 0; i < 7; i++) s += hund(minOf(mon + i)); return r2(s); };
+const dec = x => Math.abs(x).toFixed(2).replace(".", ",");
+const signed = x => (x < 0 ? "−" : "+") + dec(x) + " h";
+const shiftOf = mon => ROT[((Math.round((mon - ANCHOR) / 7) + S.team) % 2 + 2) % 2];
+
+function setDay(n, min) {
+  const k = keyOf(n), prev = S.log[k] ? { ...S.log[k] } : null;
+  S.log[k] = { m: Math.max(-420, Math.min(720, Math.round(min))), t: Date.now() };
+  save(); pushCloud({ log: { [k]: S.log[k] } }); renderAll();
+  return prev;
+}
+
+/* ---------- Lecture de ce qui est tapé ou dicté ---------- */
+function parseMinutes(raw) {
+  let s = String(raw).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\u2212/g, "-").trim();
+  s = s.replace(/\bune?\b/g, "1").replace(/\bdemi[- ]heure\b/g, "30 min").replace(/\bet demie?\b/g, " 30").replace(/\bet quart\b/g, " 15");
+  const neg = /(^|\s)(moins|-)\s*\d/.test(s);
+  let min, m;
+  if ((m = /(\d+(?:[.,]\d+)?)\s*(?:heures?|h)\s*(\d{1,2})?/.exec(s))) min = Math.round(parseFloat(m[1].replace(",", ".")) * 60) + (m[2] ? +m[2] : 0);
+  else if ((m = /(\d+)/.exec(s))) min = +m[1];
+  else throw new Error("Je n'ai pas trouvé de nombre de minutes. Essaie « 45 » ou « 1h30 ».");
+  if (min > 720) throw new Error("Plus de 12 h en plus sur un jour ? Vérifie le nombre.");
+  return neg ? -min : min;
+}
+function parse(raw, today) {
+  let s = String(raw).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  let day = today, m;
+  const names = ["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"];
+  if (/avant[- ]hier/.test(s)) { day = today - 2; s = s.replace(/avant[- ]hier/, " "); }
+  else if (/\bhier\b/.test(s)) { day = today - 1; s = s.replace(/\bhier\b/, " "); }
+  else if (/\bdemain\b/.test(s)) { day = today + 1; s = s.replace(/\bdemain\b/, " "); }
+  else if ((m = new RegExp("\\b(" + names.join("|") + ")\\b").exec(s))) { day = monday(today) + names.indexOf(m[1]); s = s.replace(m[1], " "); }
+  s = s.replace(/aujourd'?\s?hui/, " ");
+  return { day, min: parseMinutes(s) };
+}
+
+/* ---------- Rendu ---------- */
+let today = todayDn();
+let tab = "poste";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function renderPoste() {
+  const mon = monday(today), sh = shiftOf(mon), nx = shiftOf(mon + 7);
+  let strip = "";
+  for (let i = 0; i < 7; i++) {
+    const n = mon + i;
+    strip += `<li class="${n === today ? "today" : ""}${i > 4 ? " we" : ""}"><span>${JL[i]}</span><b>${parts(n).d}</b></li>`;
+  }
+  const hero = $("hero");
+  hero.className = "hero " + sh;
+  hero.innerHTML = `<p class="eyebrow">Semaine ${isoWeek(mon)} · ${range(mon)}</p>
+    <h1 class="poste" id="word">${NOM[sh]}</h1>
+    <p class="lede">Lundi prochain, tu passes ${nx === "matin" ? "du matin" : "d'après-midi"}.</p>
+    <ol class="strip" aria-label="Jours de la semaine">${strip}</ol>`;
+  fitWord();
+
+  let rows = "<h2>Les semaines suivantes</h2>";
+  for (let w = 1; w <= 4; w++) {
+    const m2 = mon + 7 * w, s2 = shiftOf(m2);
+    rows += `<div class="band ${s2}"><b>${NOM[s2]}</b><span>${range(m2)}</span><em>S${isoWeek(m2)}</em></div>`;
+  }
+  rows += `<button class="link" type="button" data-go="calendrier">Voir tout le calendrier</button>`;
+  $("suite").innerHTML = rows;
+
+  const sup = weekSup(mon), tm = minOf(today);
+  $("resume").innerHTML = `<h2>Heures sup de la semaine</h2>
+    <div class="total"><strong class="${sup === 0 ? "zero" : ""}">${sup === 0 ? "0,00 h" : signed(sup)}</strong>
+    <span>${tm ? "Pointage du jour : " + dec(base(today) + hund(tm)) + " h" : "Base " + BASE + " h par jour"}</span></div>
+    <button class="btn" type="button" data-go="heures-sup" data-focus="q">Ajouter des minutes</button>`;
+  $("teamLine").textContent = (S.team ? "Contre-équipe" : "Équipe de référence") + " · base " + BASE + " h par jour";
+}
+function fitWord() {
+  const el = $("word"); if (!el || !el.clientWidth) return;
+  let size = 150; el.style.fontSize = size + "px";
+  while (el.scrollWidth > el.clientWidth && size > 36) { size -= 4; el.style.fontSize = size + "px"; }
+}
+
+const CAL_BACK = 4, CAL_ROWS = 60;
+function renderCal() {
+  const cur = monday(today), start = cur - 7 * CAL_BACK;
+  let html = "";
+  for (let w = 0; w < CAL_ROWS; w++) {
+    const mon = start + 7 * w, sh = shiftOf(mon);
+    let first = null;
+    for (let i = 0; i < 7; i++) if (parts(mon + i).d === 1) first = parts(mon + i);
+    if (w === 0) { const p = parts(mon); html += `<p class="mois">${MOIS[p.m - 1]} ${p.y}</p>`; }
+    else if (first) html += `<p class="mois">${MOIS[first.m - 1]} ${first.y}</p>`;
+    let days = "";
+    for (let i = 0; i < 7; i++) {
+      const n = mon + i, p = parts(n), mm = minOf(n);
+      days += `<button type="button" class="jour${n === today ? " today" : ""}${i > 4 ? " we" : ""}" data-day="${n}" aria-label="${JOURS[i]} ${p.d} ${MOIS[p.m - 1].toLowerCase()}, ${NOM[sh].toLowerCase()}${mm ? ", " + signed(hund(mm)) : ""}">
+        <small>${p.d === 1 ? MOISC[p.m - 1] : ""}</small><span class="n">${p.d}</span><span class="pill">${mm ? (mm < 0 ? "−" : "+") + dec(hund(mm)) : ""}</span></button>`;
+    }
+    html += `<div class="sem ${sh}${mon < cur ? " past" : ""}"${mon === cur ? ' id="semNow"' : ""}>
+      <div class="tag"><b>S${isoWeek(mon)}</b><span>${COURT[sh]}</span></div>${days}</div>`;
+  }
+  $("cal").innerHTML = html;
+}
+
+function renderSup() {
+  const mon = monday(today), sup = weekSup(mon);
+  $("supTitle").textContent = "Heures sup · semaine " + isoWeek(mon);
+  let worked = 0; for (let i = 0; i < 7; i++) worked += base(mon + i) + hund(minOf(mon + i));
+  const pm = parts(today); let month = 0;
+  const pre = pm.y + "-" + p2(pm.m);
+  for (const k of Object.keys(S.log)) if (k.startsWith(pre)) month += hund(S.log[k].m);
+  month = r2(month);
+  $("supTotal").innerHTML = `<strong class="${sup === 0 ? "zero" : ""}">${sup === 0 ? "0,00 h" : signed(sup)}</strong>
+    <span>Pointé cette semaine : ${dec(r2(worked))} h sur ${BASE * 5} h<br>${MOIS[pm.m - 1]} : ${month === 0 ? "0,00 h" : signed(month)} en plus</span>`;
+
+  let maxH = 9; for (let i = 0; i < 7; i++) maxH = Math.max(maxH, base(mon + i) + Math.max(0, hund(minOf(mon + i))));
+  const px = 120 / maxH; let bars = "";
+  for (let i = 0; i < 7; i++) {
+    const n = mon + i, h = hund(minOf(n)), b = base(n);
+    const ot = h > 0 ? Math.max(4, Math.round(h * px)) : 0, bh = Math.max(b ? Math.round(b * px) - (h < 0 ? Math.round(-h * px) : 0) : 4, 4);
+    bars += `<button type="button" class="bar${n === today ? " today" : ""}" data-day="${n}" aria-label="${JOURS[i]} ${parts(n).d} : ${h ? signed(h) : "pas d'heures sup"}">
+      <span class="v">${h ? (h < 0 ? "−" : "+") + dec(h) : ""}</span>
+      <span class="col">${ot ? `<span class="ot" style="height:${ot}px"></span>` : ""}<span class="base" style="height:${bh}px"></span></span>
+      <span class="l">${JL[i]} ${parts(n).d}</span></button>`;
+  }
+  $("bars").innerHTML = bars;
+
+  const weeks = new Set([mon]);
+  for (const k of Object.keys(S.log)) if (S.log[k].m) weeks.add(monday(fromKey(k)));
+  let hist = "";
+  for (const w of [...weeks].sort((a, b) => b - a)) {
+    const sh = shiftOf(w), tot = weekSup(w); let rows = "";
+    for (let i = 6; i >= 0; i--) {
+      const n = w + i, mm = minOf(n); if (!mm) continue;
+      rows += `<button type="button" class="entry" data-day="${n}"><span>${JC[i]} ${parts(n).d} ${MOISC[parts(n).m - 1]}</span>
+        <small>pointé ${dec(base(n) + hund(mm))} h</small><strong>${signed(hund(mm))}</strong></button>`;
+    }
+    hist += `<div class="week"><div class="week-head"><b><i class="dot" style="background:var(--${sh})"></i>S${isoWeek(w)}</b>
+      <span>${range(w)} · ${NOM[sh].toLowerCase()}</span><strong>${tot === 0 ? "0,00 h" : signed(tot)}</strong></div>
+      ${rows || `<p class="empty" style="padding:12px 0">Rien de noté cette semaine.</p>`}</div>`;
+  }
+  $("hist").innerHTML = hist;
+}
+function renderAll() { renderPoste(); renderCal(); renderSup(); }
+
+/* ---------- Navigation ---------- */
+const TABS = ["poste", "calendrier", "heures-sup"];
+function show(t, focusId) {
+  if (!TABS.includes(t)) t = "poste";
+  tab = t;
+  for (const x of TABS) $("v-" + x).hidden = x !== t;
+  document.querySelectorAll(".tabs a").forEach(a => a.dataset.tab === t ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $("main").scrollTop = 0;
+  if (t === "calendrier") toNow();
+  if (t === "poste") fitWord();
+  if (focusId) $(focusId).focus();
+}
+function toNow() { const el = $("semNow"); if (el) el.scrollIntoView({ block: "start" }); }
+function go(t, focusId) {
+  if (location.hash.slice(1) === t) show(t, focusId);
+  else { pendingFocus = focusId || null; try { location.hash = t; } catch (e) { show(t, focusId); } }
+}
+let pendingFocus = null;
+addEventListener("hashchange", () => { const f = pendingFocus; pendingFocus = null; show(location.hash.slice(1) || "poste", f); });
+document.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]");
+  if (g) { go(g.dataset.go, g.dataset.focus); return; }
+  const d = e.target.closest("[data-day]");
+  if (d) openDay(+d.dataset.day);
+});
+$("btnNow").addEventListener("click", toNow);
+
+/* ---------- Ajout rapide ---------- */
+let undo = null, toastTimer = 0;
+function toast(txt, withUndo) {
+  $("toastTxt").textContent = txt; $("toastUndo").hidden = !withUndo; $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; undo = null; }, 7000);
+}
+$("fq").addEventListener("submit", e => {
+  e.preventDefault();
+  const hint = $("qHint");
+  try {
+    const r = parse($("q").value, today);
+    if (r.min === 0) throw new Error("Zéro minute, rien à ajouter.");
+    const before = minOf(r.day), prev = setDay(r.day, before + r.min);
+    undo = { day: r.day, prev };
+    const p = parts(r.day);
+    $("q").value = "";
+    hint.className = "hint"; hint.textContent = "Tape, ou dicte avec le micro du clavier. Sans jour précisé, ça compte pour aujourd'hui.";
+    toast(`${JC[p.wd]} ${p.d} : ${r.min < 0 ? "−" : "+"}${Math.abs(r.min)} min, soit ${signed(hund(minOf(r.day)))} ce jour-là`, true);
+  } catch (err) { hint.className = "hint err"; hint.textContent = err.message; }
+});
+$("toastUndo").addEventListener("click", () => {
+  if (!undo) return;
+  setDay(undo.day, undo.prev ? undo.prev.m : 0);
+  undo = null; toast("Saisie annulée.", false);
+});
+
+/* ---------- Feuille d'un jour ---------- */
+let dayOpen = null;
+function dayPreview() {
+  const h = $("dHint"), v = $("dMin").value.trim();
+  if (!v) { h.className = "hint"; h.textContent = "Laisse vide ou mets 0 s'il n'y a pas d'heures sup."; return 0; }
+  try { const m = parseMinutes(v); h.className = "hint"; h.textContent = `${signed(hund(m))} · pointage du jour ${dec(base(dayOpen) + hund(m))} h`; return m; }
+  catch (err) { h.className = "hint err"; h.textContent = err.message; return null; }
+}
+function openDay(n) {
+  dayOpen = n; const p = parts(n), sh = shiftOf(monday(n)), mm = minOf(n);
+  $("dTitle").textContent = `${JOURS[p.wd]} ${p.d} ${MOIS[p.m - 1].toLowerCase()}`;
+  $("dSub").textContent = `Semaine ${isoWeek(n)} · poste ${sh === "matin" ? "du matin" : "d'après-midi"} · base ${base(n)} h`;
+  $("dMin").value = mm ? String(mm) : "";
+  $("dClear").hidden = !mm;
+  dayPreview();
+  $("dlgDay").showModal();
+}
+$("dMin").addEventListener("input", dayPreview);
+$("fDay").addEventListener("submit", e => {
+  e.preventDefault();
+  const m = dayPreview(); if (m === null) return;
+  if (m !== minOf(dayOpen)) setDay(dayOpen, m);
+  $("dlgDay").close();
+});
+$("dClear").addEventListener("click", () => { setDay(dayOpen, 0); $("dlgDay").close(); });
+$("dClose").addEventListener("click", () => $("dlgDay").close());
+
+/* ---------- Réglages et sauvegarde ---------- */
+let cloud = "local";
+function syncText() {
+  $("syncTxt").textContent = !canStore
+    ? "Ce navigateur refuse d'enregistrer : tes heures disparaîtront en fermant la page. Copie-les avant de partir."
+    : cloud === "on" ? "Tes heures sont gardées sur ce téléphone et sur ton compte Claude."
+    : "Tes heures sont gardées sur ce téléphone seulement. Copie-les de temps en temps pour ne rien perdre.";
+}
+$("btnSet").addEventListener("click", () => {
+  $("teamA").checked = S.team === 0; $("teamB").checked = S.team === 1;
+  syncText(); $("bkMsg").textContent = ""; box(false);
+  $("dlgSet").showModal();
+});
+$("sClose").addEventListener("click", () => $("dlgSet").close());
+for (const id of ["teamA", "teamB"]) $(id).addEventListener("change", e => {
+  if (!e.target.checked) return;
+  S.team = +e.target.value; S.teamT = Date.now(); save(); pushCloud({ team: S.team, teamT: S.teamT }); renderAll();
+});
+const backup = () => JSON.stringify({ app: "postes2x8", v: 1, team: S.team, teamT: S.teamT, log: S.log });
+function box(on, mode) {
+  const b = $("bkBox"); b.hidden = !on; b.style.display = on ? "flex" : "none";
+  if (!on) return;
+  $("bkDo").hidden = mode !== "in";
+  $("bkLab").textContent = mode === "in" ? "Colle ici le texte copié depuis l'autre téléphone :" : "Copie ce texte et garde-le quelque part :";
+  $("bkTxt").readOnly = mode !== "in"; $("bkTxt").value = mode === "in" ? "" : backup();
+  if (mode !== "in") { $("bkTxt").focus(); $("bkTxt").select(); }
+}
+$("bkCopy").addEventListener("click", () => {
+  const t = backup();
+  const fail = () => { box(true, "out"); $("bkMsg").textContent = "La copie automatique est bloquée ici : copie le texte à la main."; };
+  try { navigator.clipboard.writeText(t).then(() => { box(false); $("bkMsg").textContent = "Copié. Colle-le dans une note ou un message à toi-même."; }, fail); }
+  catch (e) { fail(); }
+});
+$("bkShow").addEventListener("click", () => { box(true, "in"); $("bkMsg").textContent = ""; });
+$("bkDo").addEventListener("click", () => {
+  let r = null;
+  try { r = JSON.parse($("bkTxt").value); } catch (e) {}
+  if (!r || r.app !== "postes2x8" || typeof r.log !== "object") { $("bkMsg").textContent = "Ce texte n'est pas une sauvegarde de cette appli. Recopie-le en entier."; return; }
+  const res = mergeIn(r); save(); pushCloud(mergeCloudPatch()); renderAll();
+  $("teamA").checked = S.team === 0; $("teamB").checked = S.team === 1;
+  box(false); $("bkMsg").textContent = res.changed ? "Restauré. Pour un même jour, la saisie la plus récente a été gardée." : "Rien de nouveau dans ce texte.";
+});
+const mergeCloudPatch = () => ({ log: { ...S.log }, team: S.team, teamT: S.teamT });
+
+/* ---------- Copie sur le compte Claude, quand la page y a droit ---------- */
+const sync = { ref: null, ready: false, exists: false, busy: false, pending: null, retried: false };
+function pushCloud(patch) {
+  if (!sync.ready) return;                    // pas encore de lecture sûre : la première fera le tri
+  sync.pending = sync.pending || { log: {} };
+  Object.assign(sync.pending.log, patch.log || {});
+  if (patch.teamT) { sync.pending.team = patch.team; sync.pending.teamT = patch.teamT; }
+  flush();
+}
+async function flush() {
+  if (sync.busy || !sync.pending || !sync.ref) return;
+  sync.busy = true;
+  const patch = sync.pending; sync.pending = null;
+  try {
+    if (!sync.exists) { await sync.ref.set({ v: 1, team: S.team, teamT: S.teamT, log: S.log }); sync.exists = true; }
+    else await sync.ref.update(patch);
+    sync.retried = false;
+  } catch (e) {
+    if (e && e.code === "unavailable" && !sync.retried) {
+      sync.retried = true;
+      sync.pending = { ...patch, log: { ...patch.log, ...(sync.pending ? sync.pending.log : {}) } };
+      setTimeout(flush, 1500 + Math.random() * 1500);
+    } else { sync.ready = false; sync.ref = null; cloud = "local"; syncText(); }
+  }
+  sync.busy = false;
+  if (sync.pending && sync.ref && !sync.retried) flush();
+}
+async function initCloud() {
+  try {
+    if (!self.claude || typeof self.claude.use !== "function") return;
+    const [db, user] = await Promise.all([self.claude.use("db"), self.claude.use("user")]);
+    if (!db || !user) return;
+    const uid = await user.id(); if (!uid) return;
+    const ref = db.doc("data/users/" + uid + "/heures");
+    sync.ref = ref;
+    ref.onSnapshot(snap => {
+      if (snap.metadata && snap.metadata.fromCache) return;     // on attend la vraie réponse
+      const res = mergeIn(snap.exists ? snap.data() : null);
+      sync.exists = snap.exists; sync.ready = true; cloud = "on"; syncText();
+      if (res.changed) { save(); renderAll(); }
+      const p = res.push;
+      if (Object.keys(p.log).length || p.teamT) pushCloud(p);
+    }, () => { sync.ready = false; sync.ref = null; cloud = "local"; syncText(); });
+  } catch (e) {}
+}
+
+/* ---------- Démarrage ---------- */
+function start(saved) {
+  load(); renderAll();
+  const h = location.hash.slice(1);
+  show(TABS.includes(h) ? h : (saved && TABS.includes(saved.tab) ? saved.tab : "poste"));
+  if (saved && typeof saved.draft === "string") $("q").value = saved.draft;
+  initCloud();
+  setInterval(() => { const t = todayDn(); if (t !== today) { today = t; renderAll(); } }, 30000);
+  document.addEventListener("visibilitychange", () => { const t = todayDn(); if (!document.hidden && t !== today) { today = t; renderAll(); } });
+  addEventListener("resize", fitWord);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitWord);
+  /* Version installée hors de Claude : fiche d'appli et mode hors ligne */
+  try {
+    if (self === top && location.protocol === "https:" && "serviceWorker" in navigator) {
+      const l = document.createElement("link"); l.rel = "manifest"; l.href = "manifest.webmanifest"; document.head.appendChild(l);
+      const a = document.createElement("link"); a.rel = "apple-touch-icon"; a.href = "icon-180.png"; document.head.appendChild(a);
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  } catch (e) {}
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ tab, draft: $("q").value }));
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+})();
+</script>
+</body>
+</html>
