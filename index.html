@@ -5,38 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Postes et heures sup</title>
 <meta name="claude:search" content="Application pour une équipe en 2×8 : elle affiche le poste de la semaine (matin ou après-midi), un calendrier des semaines à venir en bandes de couleur, et un relevé des heures supplémentaires par semaine en heures décimales. On y saisit ou dicte des minutes en plus, sur une base de 7 h par jour. Planning de poste, calendrier d'équipe, compteur d'heures sup, pointage.">
-<meta name="theme-color" content="#E6F1F0">
+<meta name="theme-color" content="#0A0A0B">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Postes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Plan : une appli de poche en trois écrans. La couleur dit le poste (ambre = matin, pétrole = après-midi),
-   le rouge est réservé aux heures sup. Grands mots condensés façon signalétique d'atelier, chiffres alignés. */
+/* Plan : une appli de poche en trois écrans, en noir et rouge. Le rouge plein dit le poste du matin,
+   l'anthracite l'après-midi ; le rouge vif en chiffres est réservé aux heures sup. Thème sombre unique, voulu.
+   Grands mots condensés façon signalétique d'atelier, chiffres alignés. */
 :root{
-  --ground:#E6F1F0; --panel:#FFFFFF; --ink:#0C2B31; --soft:#4A666B; --line:#C3D8D7;
-  --matin:#FFC23D; --on-matin:#2B1C00;
-  --aprem:#17657A; --on-aprem:#F1FBFC;
-  --sup:#C8102E; --on-sup:#FFFFFF; --sup-soft:#FBE3E7;
+  --ground:#0A0A0B; --panel:#17171A; --ink:#F5F3F1; --soft:#A7A29D; --line:#303036;
+  --matin:#D40813; --on-matin:#FFFFFF;
+  --aprem:#27272C; --on-aprem:#F5F3F1;
+  --sup:#FF4545; --sup-deep:#B00610; --on-sup:#FFFFFF;
   --display:"Barlow Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;
   --body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  color-scheme:light;
-}
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
-    --ground:#071E23; --panel:#0F2F36; --ink:#E7F4F4; --soft:#93B3B7; --line:#21474F;
-    --matin:#FFC23D; --on-matin:#2B1C00;
-    --aprem:#2A8AA4; --on-aprem:#041B21;
-    --sup:#FF6B7D; --on-sup:#2A0008; --sup-soft:#3A1A22;
-    color-scheme:dark;
-  }
-}
-:root[data-theme="dark"]{
-  --ground:#071E23; --panel:#0F2F36; --ink:#E7F4F4; --soft:#93B3B7; --line:#21474F;
-  --matin:#FFC23D; --on-matin:#2B1C00;
-  --aprem:#2A8AA4; --on-aprem:#041B21;
-  --sup:#FF6B7D; --on-sup:#2A0008; --sup-soft:#3A1A22;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -51,6 +36,7 @@ button{cursor:pointer}
 /* En-tête */
 .top{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;flex:none}
 .brand{flex:1;min-width:0;font:700 22px/1 var(--display);letter-spacing:.04em;text-transform:uppercase}
+.brand span{color:var(--sup)}
 .brand small{display:block;font:500 12px/1.3 var(--body);letter-spacing:0;text-transform:none;color:var(--soft);margin-top:3px}
 .icon-btn{flex:none;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:var(--panel);display:grid;place-items:center}
 .icon-btn svg{width:22px;height:22px}
@@ -65,6 +51,7 @@ h2{font:700 15px/1.2 var(--body);margin:0;color:var(--soft);text-transform:upper
 .hero{border-radius:22px;padding:18px 18px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
 .matin{background:var(--matin);color:var(--on-matin)}
 .aprem{background:var(--aprem);color:var(--on-aprem)}
+.hero.aprem .eyebrow{color:var(--sup)}
 .eyebrow{margin:0;font:600 14px/1.2 var(--body);letter-spacing:.08em;text-transform:uppercase;font-variant-numeric:tabular-nums}
 .poste{margin:0;font:800 150px/.86 var(--display);text-transform:uppercase;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}
 .lede{margin:2px 0 8px;font:500 16px/1.35 var(--body)}
@@ -88,9 +75,9 @@ h2{font:700 15px/1.2 var(--body);margin:0;color:var(--soft);text-transform:upper
 .total strong{font:800 56px/.9 var(--display);color:var(--sup);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .total strong.zero{color:var(--soft)}
 .total span{font:500 14px/1.3 var(--body);color:var(--soft)}
-.btn{border:0;border-radius:14px;background:var(--ink);color:var(--ground);font:600 16px/1 var(--body);padding:14px 18px;min-height:48px}
+.btn{border:0;border-radius:14px;background:var(--matin);color:var(--on-matin);font:600 16px/1 var(--body);padding:14px 18px;min-height:48px}
 .btn.ghost{background:none;color:var(--ink);border:1.5px solid var(--line)}
-.btn.danger{background:none;color:var(--sup);border:1.5px solid var(--sup)}
+.btn.danger{background:none;color:var(--ink);border:1.5px solid var(--line)}
 .btn-row{display:flex;gap:8px;flex-wrap:wrap}
 .btn-row .btn{flex:1}
 
@@ -113,7 +100,7 @@ h2{font:700 15px/1.2 var(--body);margin:0;color:var(--soft);text-transform:upper
 .jour.we .n{opacity:.6}
 .jour.today .n{opacity:1}
 .jour small{font:600 9px/1 var(--body);height:9px;text-transform:lowercase}
-.pill{display:inline-block;background:var(--panel);color:var(--sup);font:600 10px/14px var(--body);height:14px;border-radius:5px;padding:0 4px;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;background:var(--ink);color:var(--sup-deep);font:600 10px/14px var(--body);height:14px;border-radius:5px;padding:0 4px;font-variant-numeric:tabular-nums}
 .pill:empty{visibility:hidden}
 
 /* Écran Heures sup */
@@ -151,17 +138,18 @@ textarea{width:100%;min-height:92px;font:400 13px/1.4 ui-monospace,Menlo,Consola
 .tabs a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 4px;border-radius:12px;color:var(--soft);text-decoration:none;font:600 12px/1 var(--body)}
 .tabs svg{width:24px;height:24px}
 .tabs a[aria-current="page"]{color:var(--ink);background:var(--ground)}
+.tabs a[aria-current="page"] svg{color:var(--sup)}
 
 /* Feuilles */
 dialog{margin:auto auto 0;width:100%;max-width:520px;max-height:88%;overflow:auto;border:0;border-radius:22px 22px 0 0;
   background:var(--panel);color:var(--ink);padding:20px 16px calc(20px + env(safe-area-inset-bottom))}
-dialog::backdrop{background:rgba(3,18,22,.6)}
+dialog::backdrop{background:rgba(0,0,0,.72)}
 .sheet{display:flex;flex-direction:column;gap:14px}
 .sheet h3{margin:0;font:700 30px/1 var(--display);text-transform:uppercase;letter-spacing:.01em}
 .sheet p{margin:0}
 .sheet .sub{color:var(--soft);font:500 14px/1.3 var(--body)}
 .choice{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:14px;padding:12px}
-.choice input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--ink);flex:none}
+.choice input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--sup);flex:none}
 .choice b{display:block;font:600 16px/1.25 var(--body)}
 .choice span{font:400 13px/1.35 var(--body);color:var(--soft)}
 fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
@@ -170,7 +158,7 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
   background:var(--ink);color:var(--ground);border-radius:14px;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:12px;
   font:500 14px/1.3 var(--body);max-width:calc(100% - 32px);width:max-content}
 .toast[hidden]{display:none}
-.toast button{background:none;border:0;color:var(--matin);font:700 14px/1 var(--body);padding:8px;text-decoration:underline}
+.toast button{background:none;border:0;color:var(--sup-deep);font:700 14px/1 var(--body);padding:8px;text-decoration:underline}
 @media (prefers-reduced-motion:no-preference){
   .hero{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
   @keyframes rise{from{transform:translateY(10px)}to{transform:none}}
@@ -180,7 +168,7 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
 <body>
 <div class="app">
   <claude-header class="top">
-    <div class="brand">Postes 2×8<small id="teamLine">Base 7 h par jour</small></div>
+    <div class="brand">Postes <span>2×8</span><small id="teamLine">Base 7 h par jour</small></div>
     <button class="icon-btn" id="btnSet" type="button" aria-label="Réglages et sauvegarde">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
