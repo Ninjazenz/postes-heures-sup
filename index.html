@@ -164,7 +164,7 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:5;
   background:var(--ink);color:var(--ground);border-radius:14px;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:12px;
   font:500 14px/1.3 var(--body);max-width:calc(100% - 32px);width:max-content}
-.toast[hidden]{display:none}
+.toast[hidden],dialog [hidden]{display:none!important}
 .toast button{background:none;border:0;color:var(--sup-deep);font:700 14px/1 var(--body);padding:8px;text-decoration:underline}
 @media (prefers-reduced-motion:no-preference){
   .hero{animation:rise .45s cubic-bezier(.2,.8,.2,1) both}
@@ -253,6 +253,42 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
   </div>
 </dialog>
 
+<dialog id="dlgNet" aria-labelledby="nTitle">
+  <div class="sheet">
+    <h3 id="nTitle">Sauvegarde automatique</h3>
+    <form class="sheet" id="netJoin" autocomplete="off">
+      <p class="sub">Tes heures se copient toutes seules dans un tableau Google Sheets. Tu les retrouves si tu changes de téléphone.</p>
+      <p class="sub"><b>Le collègue qui gère le tableau peut y lire ton prénom et tes heures sup.</b> Les autres ne voient rien. Tu peux refuser, l'appli marche pareil.</p>
+      <label for="netName" style="font:600 14px/1.2 var(--body)">Ton prénom</label>
+      <input id="netName" type="text" maxlength="30" enterkeyhint="done">
+      <div class="btn-row">
+        <button class="btn" type="submit">Activer</button>
+        <button class="btn ghost" type="button" id="netNo">Non merci</button>
+      </div>
+      <button class="link" type="button" id="netHave">J'ai déjà un code</button>
+    </form>
+    <form class="sheet" id="netBack" autocomplete="off">
+      <label for="netCode" style="font:600 14px/1.2 var(--body)">Ton code (12 caractères)</label>
+      <input id="netCode" type="text" autocapitalize="characters" spellcheck="false" enterkeyhint="done" placeholder="ABCD-EFGH-JKLM">
+      <p class="sub">Code perdu ? Celui qui gère le tableau le retrouve à côté de ton prénom.</p>
+      <div class="btn-row">
+        <button class="btn" type="submit">Récupérer mes heures</button>
+        <button class="btn ghost" type="button" id="netBackNo">Retour</button>
+      </div>
+    </form>
+    <div class="sheet" id="netInfo">
+      <p class="sub" id="netWho"></p>
+      <p class="sub">Ton code, à garder pour un prochain téléphone. Ne le donne à personne : il ouvre tes heures.</p>
+      <p id="netShow" style="font:700 30px/1 var(--display);letter-spacing:.06em;user-select:all"></p>
+      <div class="btn-row">
+        <button class="btn" type="button" id="netDone">Fermer</button>
+        <button class="btn danger" type="button" id="netStop">Arrêter et effacer la copie</button>
+      </div>
+    </div>
+    <p class="hint" id="netMsg" role="status"></p>
+  </div>
+</dialog>
+
 <dialog id="dlgSet" aria-labelledby="sTitle">
   <div class="sheet">
     <h3 id="sTitle">Réglages</h3>
@@ -261,8 +297,13 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
       <label class="choice"><input type="radio" name="team" id="teamA" value="0"><span><b><i class="eq jaune"></i>Équipe jaune</b><span>Du matin la semaine du 14 déc. 2026, puis après-midi, en alternance chaque lundi.</span></span></label>
       <label class="choice"><input type="radio" name="team" id="teamB" value="1"><span><b><i class="eq bleue"></i>Équipe bleue</b><span>D'après-midi la semaine du 14 déc. 2026 : mêmes semaines, postes inversés.</span></span></label>
     </fieldset>
+    <fieldset id="netSet" hidden style="display:none">
+      <legend>Sauvegarde automatique</legend>
+      <p class="hint" id="netTxt"></p>
+      <button class="btn ghost" type="button" id="netOpen"></button>
+    </fieldset>
     <fieldset>
-      <legend>Sauvegarde</legend>
+      <legend>Sauvegarde à la main</legend>
       <p class="hint" id="syncTxt"></p>
       <div class="btn-row">
         <button class="btn ghost" type="button" id="bkCopy">Sauvegarder mes heures</button>
@@ -285,6 +326,8 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
 "use strict";
 const $ = id => document.getElementById(id);
 const KEY = "postes2x8.v1";
+/* Adresse du script Google (voir google/Code.gs). Vide = pas de sauvegarde automatique. */
+const SYNC_URL = "";
 const BASE = 7;
 const ROT = ["matin", "aprem"];
 const NOM = { matin: "Matin", aprem: "Après-midi" };
@@ -582,14 +625,15 @@ const iosTab = topLevel && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navi
 function syncText() {
   $("syncTxt").textContent = !canStore
     ? "Ce navigateur refuse d'enregistrer : tes heures disparaîtront en fermant la page. Sauvegarde-les avant de partir."
-    : (cloud === "on" ? "Tes heures sont gardées sur ce téléphone et sur ton compte Claude."
+    : (netOk() ? "Tes heures sont gardées sur ce téléphone et copiées toutes seules dans le tableau Google."
+      : cloud === "on" ? "Tes heures sont gardées sur ce téléphone et sur ton compte Claude."
       : "Tes heures sont gardées sur ce téléphone seulement : si tu vides les données du navigateur, désinstalles l'appli ou changes de téléphone, elles partent.")
-      + " Dernière sauvegarde : " + bkLabel() + ".";
-  renderNudge();
+      + " Dernière sauvegarde à la main : " + bkLabel() + ".";
+  netText(); renderNudge();
 }
 function renderNudge() {
   const n = $("nudge"), t = lastBk(), late = t ? Date.now() - t > 30 * DAY : entries() >= 3;
-  const on = iosTab || (!canStore && entries() > 0) || (late && entries() > 0 && cloud !== "on");
+  const on = iosTab || (!canStore && entries() > 0) || (late && entries() > 0 && cloud !== "on" && !netOk());
   n.hidden = !on; n.style.display = on ? "flex" : "none";
   $("nudgeTxt").textContent = iosTab
     ? "Sur iPhone, installe l'appli : bouton Partager, puis « Sur l'écran d'accueil ». Dans Safari seul, tes heures peuvent s'effacer après 7 jours sans visite. L'appli installée démarre vide : sauvegarde ici, restaure là-bas."
@@ -643,6 +687,7 @@ const mergeCloudPatch = () => ({ log: { ...S.log }, team: S.team, teamT: S.teamT
 /* ---------- Copie sur le compte Claude, quand la page y a droit ---------- */
 const sync = { ref: null, ready: false, exists: false, busy: false, pending: null, retried: false };
 function pushCloud(patch) {
+  netTouch();
   if (!sync.ready) return;                    // pas encore de lecture sûre : la première fera le tri
   sync.pending = sync.pending || { log: {} };
   Object.assign(sync.pending.log, patch.log || {});
@@ -686,6 +731,88 @@ async function initCloud() {
   } catch (e) {}
 }
 
+/* ---------- Copie automatique dans le tableau Google (site installé seulement) ---------- */
+const NKEY = "postes2x8.sync", NABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const netAvail = topLevel && !!SYNC_URL;
+let N = { code: "", name: "", last: 0, asked: 0 }, netBusy = false, netDirty = false, netTimer = 0, netPend = "";
+try { Object.assign(N, JSON.parse(localStorage.getItem(NKEY) || "{}")); } catch (e) {}
+const netSave = () => { try { localStorage.setItem(NKEY, JSON.stringify(N)); } catch (e) {} };
+const netOk = () => netAvail && !!N.code && Date.now() - N.last < 7 * DAY;
+const showCode = c => c.replace(/(.{4})(?=.)/g, "$1-");
+function newCode() { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, x => NABC[x % 32]).join(""); }
+async function netCall(body, ms) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 30000);
+  try {
+    /* text/plain : Google n'accepte pas la vérification préalable qu'imposerait application/json */
+    const txt = JSON.stringify(body);
+    const r = await fetch(SYNC_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: txt, redirect: "follow", signal: c.signal, keepalive: document.hidden && txt.length < 60000 });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const netBody = (code, name) => ({ v: 1, code, name, team: S.team, teamT: S.teamT, log: S.log });
+function netTouch() { if (!netAvail || !N.code) return; netDirty = true; clearTimeout(netTimer); netTimer = setTimeout(netSync, 1500); }
+async function netSync() {
+  if (!netAvail || !N.code || netBusy) return;
+  netBusy = true; netDirty = false; clearTimeout(netTimer);
+  const code = N.code; let ok = false;
+  try {
+    const r = await netCall(netBody(code, N.name));
+    if (r && r.ok && N.code === code) { ok = true; N.last = Date.now(); netSave(); netMerge(r); }
+  } catch (e) {}
+  netBusy = false; syncText();
+  if (N.code && (!ok || netDirty)) { clearTimeout(netTimer); netTimer = setTimeout(netSync, ok ? 1500 : 60000); }
+}
+function netMerge(r) {
+  if (mergeIn(r).changed) { save(); renderAll(); }
+  if (S.teamT && $("dlgTeam").open) $("dlgTeam").close();
+}
+function netText() {
+  $("netSet").hidden = !netAvail; $("netSet").style.display = netAvail ? "flex" : "none";
+  if (!netAvail) return;
+  const d = new Date(N.last), q = parts(dn(d.getFullYear(), d.getMonth() + 1, d.getDate()));
+  $("netTxt").textContent = !N.code ? "Désactivée. Tes heures ne sont que sur ce téléphone."
+    : N.last ? `Activée. Dernière copie le ${q.d} ${MOISC[q.m - 1]} à ${p2(d.getHours())} h ${p2(d.getMinutes())}.` + (netOk() ? "" : " Rien n'est passé depuis plus de 7 jours : vérifie ta connexion.")
+    : "Activée, première copie en attente de réseau.";
+  $("netOpen").textContent = N.code ? "Voir mon code" : "Activer";
+}
+function netView(v) {
+  $("netJoin").hidden = v !== "join"; $("netBack").hidden = v !== "back"; $("netInfo").hidden = v !== "info"; $("netMsg").textContent = "";
+  if (v === "info") { $("netWho").textContent = "Activée au nom de " + N.name + "."; $("netShow").textContent = showCode(N.code); }
+}
+function openNet() { netView(N.code ? "info" : "join"); if (!$("dlgNet").open) $("dlgNet").showModal(); }
+function netAsk() { if (netAvail && !N.code && !N.asked && S.teamT) openNet(); }
+const netErr = r => ({ inconnu: "Ce code n'existe pas dans le tableau. Vérifie chaque caractère.", code: "Un code fait 12 caractères, lettres et chiffres.", plein: "Le tableau est plein. Préviens celui qui le gère." }[r && r.error] || "Le tableau n'a pas répondu correctement. Réessaie dans un moment.");
+async function netTry(form, body, done) {
+  if (netBusy) { $("netMsg").textContent = "Une copie est en cours. Réessaie dans quelques secondes."; return; }
+  const b = form.querySelector("[type=submit],#netStop"); netBusy = true; b.disabled = true; $("netMsg").textContent = "Connexion au tableau…";
+  try { const r = await netCall(body); if (r && r.ok) done(r); else $("netMsg").textContent = netErr(r); }
+  catch (e) { $("netMsg").textContent = "Pas de réponse. Vérifie ta connexion et réessaie."; }
+  netBusy = false; b.disabled = false; syncText();
+}
+$("netOpen").addEventListener("click", openNet);
+$("netJoin").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("netName").value.trim(); if (!name) { $("netMsg").textContent = "Mets ton prénom, pour que ta ligne soit reconnaissable."; return; }
+  const code = netPend = netPend || newCode();   // même code si on réessaie, pour ne pas créer deux lignes
+  netTry($("netJoin"), netBody(code, name), r => { N = { code, name: r.name, last: Date.now(), asked: 1 }; netPend = ""; netSave(); netMerge(r); netView("info"); });
+});
+$("netBack").addEventListener("submit", e => {
+  e.preventDefault();
+  const code = $("netCode").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (code.length !== 12) { $("netMsg").textContent = netErr({ error: "code" }); return; }
+  netTry($("netBack"), { v: 1, code }, r => { N = { code, name: r.name, last: Date.now(), asked: 1 }; netSave(); netMerge(r); netView("info"); netTouch(); });
+});
+$("netStop").addEventListener("click", () => netTry($("netInfo"), { v: 1, code: N.code, action: "supprimer" }, () => {
+  N = { code: "", name: "", last: 0, asked: 1 }; netSave(); netView("join"); $("netMsg").textContent = "Copie effacée du tableau. Tes heures restent sur ce téléphone."; }));
+$("netNo").addEventListener("click", () => $("dlgNet").close());
+$("netDone").addEventListener("click", () => $("dlgNet").close());
+$("netHave").addEventListener("click", () => netView("back"));
+$("netBackNo").addEventListener("click", () => netView("join"));
+$("dlgNet").addEventListener("close", () => { if (!N.asked) { N.asked = 1; netSave(); } });
+$("dlgTeam").addEventListener("close", netAsk);
+addEventListener("online", netSync);
+document.addEventListener("visibilitychange", () => { if (!document.hidden || netDirty) netSync(); });
+
 /* ---------- Démarrage ---------- */
 function start(saved) {
   load(); renderAll();
@@ -693,7 +820,7 @@ function start(saved) {
   show(TABS.includes(h) ? h : (saved && TABS.includes(saved.tab) ? saved.tab : "poste"));
   if (saved && typeof saved.draft === "string") $("q").value = saved.draft;
   if (!S.teamT) $("dlgTeam").showModal();
-  initCloud();
+  initCloud(); netAsk(); netSync();
   setInterval(() => { const t = todayDn(); if (t !== today) { today = t; renderAll(); } }, 30000);
   document.addEventListener("visibilitychange", () => { const t = todayDn(); if (!document.hidden && t !== today) { today = t; renderAll(); } });
   addEventListener("resize", fitWord);
