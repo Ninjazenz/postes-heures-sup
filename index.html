@@ -755,7 +755,10 @@ async function gApi(url, method, body) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
   try {
     const r = await fetch(url, { method: method || "GET", signal: c.signal, headers: { Authorization: "Bearer " + G.tok, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    if (!r.ok) { const e = new Error("http"); e.status = r.status; throw e; }
+    if (!r.ok) {
+      const e = new Error("http"), txt = await r.text().catch(() => "");
+      e.status = r.status; e.off = /SERVICE_DISABLED|accessNotConfigured/.test(txt) ? (url.startsWith(GS) ? "Google Sheets API" : "Google Drive API") : ""; throw e;
+    }
     return await r.json();
   } finally { clearTimeout(t); }
 }
@@ -807,7 +810,7 @@ async function gSync() {
     G.dirty = true;
     if (e.status === 401) { G.tok = ""; again = 500; }
     else if (e.status === 404 && G.sheet) { G.sheet = ""; G.rows = 0; again = 1500; }
-    else { gErr = e.status === 403 ? "Google refuse l'accès au tableau. Essaie de déconnecter puis reconnecter." : "Le tableau ne répond pas. Nouvel essai plus tard."; again = 60000; }
+    else { gErr = e.off ? `« ${e.off} » n'est pas activée dans le projet Google Cloud de l'appli. Nouvel essai automatique chaque minute.` : e.status === 403 ? "Google refuse l'accès au tableau. Essaie de déconnecter puis reconnecter." : "Le tableau ne répond pas. Nouvel essai plus tard."; again = 60000; }
   }
   gBusy = false; gSave(); syncText();
   if (again && G.on) gTimer = setTimeout(gSync, again);
@@ -831,7 +834,7 @@ function gText() {
   const d = new Date(G.last), q = parts(dn(d.getFullYear(), d.getMonth() + 1, d.getDate()));
   $("gTxt").textContent = (!G.on ? "Pas connecté. Tes heures ne sont que sur ce téléphone."
     : (G.mail ? "Connecté : " + G.mail + ". " : "Connecté. ") + (G.need ? "Google demande de te reconnecter." : gBusy ? "Copie en cours…"
-      : (G.last ? `Dernière copie le ${q.d} ${MOISC[q.m - 1]} à ${p2(d.getHours())} h ${p2(d.getMinutes())}.` : "") + (G.dirty ? " Des heures attendent d'être copiées." : ""))) + (gErr ? " " + gErr : "");
+      : (G.last ? `Dernière copie le ${q.d} ${MOISC[q.m - 1]} à ${p2(d.getHours())} h ${p2(d.getMinutes())}.` : "") + (G.dirty ? (G.last ? " " : "") + "Des heures attendent d'être copiées." : ""))) + (gErr ? " " + gErr : "");
   $("gMain").textContent = !G.on ? "Connecter Google" : G.need ? "Reconnecter" : "Copier maintenant";
   $("gOff").hidden = !G.on; $("gLink").hidden = !G.on || !G.sheet;
   if (G.sheet) $("gLink").href = "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(G.sheet);
