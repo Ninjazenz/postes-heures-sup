@@ -720,7 +720,7 @@ async function initCloud() {
    Autorisation « drive.file » : l'appli ne voit que le fichier qu'elle a créé. */
 const GKEY = "postes2x8.google";
 const gAvail = topLevel && !!GOOGLE_ID;
-const G = { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, asked: false, state: "", tab: "", rows: 0, team: -1 };
+const G = { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, asked: false, state: "", tab: "", rows: 0, team: -1, fmt: 0 };
 let gBusy = false, gTimer = 0, gErr = "";
 try { Object.assign(G, JSON.parse(localStorage.getItem(GKEY) || "{}")); } catch (e) {}
 const gSave = () => { try { localStorage.setItem(GKEY, JSON.stringify(G)); return true; } catch (e) { return false; } };
@@ -774,12 +774,22 @@ async function gFind() {
   await gApi(GD + "/files/" + f.spreadsheetId + "?fields=id", "PATCH", { appProperties: { app: "postes2x8" } });
   return f.spreadsheetId;
 }
+/* Mise en forme, faite une fois : l'onglet du détail s'appelle « Par jour » et passe en premier. */
+const G_FMT = 2;
+function gFormat() {
+  const head = id => ({ repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .83, green: .03, blue: .07 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
+  const dec2 = (id, a, b) => ({ repeatCell: { range: { sheetId: id, startRowIndex: 1, startColumnIndex: a, endColumnIndex: b }, cell: { userEnteredFormat: { numberFormat: { type: "NUMBER", pattern: "0.00" } } }, fields: "userEnteredFormat.numberFormat" } });
+  const col = (id, a, b, properties) => ({ updateDimensionProperties: { range: { sheetId: id, dimension: "COLUMNS", startIndex: a, endIndex: b }, properties, fields: Object.keys(properties).join() } });
+  return gApi(`${GS}/${G.sheet}:batchUpdate`, "POST", { requests: [
+    { updateSheetProperties: { properties: { sheetId: 2, title: "Par jour", index: 0 }, fields: "title,index" } },
+    head(2), head(1), dec2(2, 5, 7), dec2(1, 4, 5), col(2, 1, 2, { pixelSize: 170 }), col(1, 1, 2, { pixelSize: 170 }), col(2, 7, 8, { hiddenByUser: true })] });
+}
 function gRows() {
   const days = Object.keys(S.log).filter(k => fromKey(k) !== null).sort().reverse(), weeks = {};
   const h = days.map(k => {
     const n = fromKey(k), m = S.log[k].m, mon = monday(n);
     if (m) { const w = weeks[mon] = weeks[mon] || [parts(mon + 3).y + "-S" + p2(isoWeek(mon)), range(mon), NOM[shiftOf(mon)], 0, weekSup(mon)]; w[3] += m; }
-    return [k, JOURS[parts(n).wd], parts(mon + 3).y + "-S" + p2(isoWeek(n)), NOM[shiftOf(mon)], m, hund(m), r2(base(n) + hund(m)), S.log[k].t];
+    return [k, JOURS[parts(n).wd] + " " + parts(n).d + " " + MOISC[parts(n).m - 1], parts(mon + 3).y + "-S" + p2(isoWeek(n)), NOM[shiftOf(mon)], m, hund(m), r2(base(n) + hund(m)), S.log[k].t];
   });
   return { h, w: Object.keys(weeks).sort((a, b) => b - a).map(k => weeks[k]) };
 }
@@ -792,24 +802,26 @@ async function gSync() {
   try {
     if (!G.mail) { G.mail = (await gApi(GD + "/about?fields=user(emailAddress)")).user.emailAddress || ""; }
     if (!G.sheet) G.sheet = await gFind();
-    const cur = await gApi(`${GS}/${G.sheet}/values/${encodeURIComponent("Heures!A2:H5000")}?valueRenderOption=UNFORMATTED_VALUE`);
+    const fresh = G.fmt !== G_FMT;
+    if (fresh) await gFormat();
+    const cur = await gApi(`${GS}/${G.sheet}/values/${encodeURIComponent("'Par jour'!A2:H5000")}?valueRenderOption=UNFORMATTED_VALUE`);
     const rows = cur.values || [], log = {};
     for (const r of rows) if (r && r[0]) log[r[0]] = { m: r[4], t: r[7] };
     const res = mergeIn({ log });
     if (res.changed) { save(); renderAll(); }
-    if (Object.keys(res.push.log).length || !rows.length || G.team !== S.team) {
+    if (Object.keys(res.push.log).length || !rows.length || fresh || G.team !== S.team) {
       const o = gRows(), pad = (a, head, n) => { const v = [head, ...a]; while (v.length <= n) v.push(head.map(() => "")); return v; };
       const n = Math.max(rows.length, G.rows);
       await gApi(`${GS}/${G.sheet}/values:batchUpdate`, "POST", { valueInputOption: "RAW", data: [
-        { range: "Heures!A1", values: pad(o.h, G_HEAD, n) }, { range: "'Par semaine'!A1", values: pad(o.w, W_HEAD, n) }] });
-      G.rows = o.h.length; G.team = S.team;
+        { range: "'Par jour'!A1", values: pad(o.h, G_HEAD, n) }, { range: "'Par semaine'!A1", values: pad(o.w, W_HEAD, n) }] });
+      G.rows = o.h.length; G.team = S.team; G.fmt = G_FMT;
     }
     if (G.on) G.last = Date.now();
     if (G.dirty) again = 1500;
   } catch (e) {
     G.dirty = true;
     if (e.status === 401) { G.tok = ""; again = 500; }
-    else if (e.status === 404 && G.sheet) { G.sheet = ""; G.rows = 0; again = 1500; }
+    else if (e.status === 404 && G.sheet) { G.sheet = ""; G.rows = 0; G.fmt = 0; again = 1500; }
     else { gErr = e.off ? `« ${e.off} » n'est pas activée dans le projet Google Cloud de l'appli. Nouvel essai automatique chaque minute.` : e.status === 403 ? "Google refuse l'accès au tableau. Essaie de déconnecter puis reconnecter." : "Le tableau ne répond pas. Nouvel essai plus tard."; again = 60000; }
   }
   gBusy = false; gSave(); syncText();
@@ -849,7 +861,7 @@ $("gOff").addEventListener("click", () => {
   if (gBusy) { gErr = "Une copie est en cours. Réessaie dans quelques secondes."; gText(); return; }
   const t = gTok(); clearTimeout(gTimer);
   if (t) fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(t), { method: "POST", mode: "no-cors" }).catch(() => {});
-  Object.assign(G, { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, rows: 0, team: -1 });
+  Object.assign(G, { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, rows: 0, team: -1, fmt: 0 });
   gErr = "Le tableau reste dans ton Drive."; gSave(); syncText();
 });
 addEventListener("online", () => { if (G.dirty) gSync(); });
