@@ -720,8 +720,8 @@ async function initCloud() {
    Autorisation « drive.file » : l'appli ne voit que le fichier qu'elle a créé. */
 const GKEY = "postes2x8.google";
 const gAvail = topLevel && !!GOOGLE_ID;
-const G = { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, asked: false, state: "", tab: "", rows: 0, team: -1, fmt: 0 };
-let gBusy = false, gTimer = 0, gErr = "";
+const G = { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, asked: false, state: "", tab: "", rows: 0, fmt: 0, undo: null };
+let gKey = 0, gBusy = false, gTimer = 0, gErr = "";
 try { Object.assign(G, JSON.parse(localStorage.getItem(GKEY) || "{}")); } catch (e) {}
 const gSave = () => { try { localStorage.setItem(GKEY, JSON.stringify(G)); return true; } catch (e) { return false; } };
 const gTok = () => G.tok && Date.now() < G.exp ? G.tok : "";
@@ -729,7 +729,7 @@ const gOk = () => gAvail && G.on && !G.need && G.last > 0 && Date.now() - G.last
 const gHome = () => location.origin + location.pathname.replace(/index\.html$/, "");
 function gLogin(silent) {
   G.state = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, "0")).join("");
-  G.tab = tab; G.tried = Date.now();
+  G.tab = tab; G.tried = Date.now(); G.undo = undo && !$("toast").hidden ? { ...undo, txt: $("toastTxt").textContent, at: Date.now() } : null;
   if (!gSave()) { gErr = "Ce navigateur refuse d'enregistrer, la connexion ne tiendrait pas."; gText(); return; }
   const q = { client_id: GOOGLE_ID, redirect_uri: gHome(), response_type: "token", scope: "https://www.googleapis.com/auth/drive.file", state: G.state };
   if (G.mail) q.login_hint = G.mail;
@@ -763,35 +763,50 @@ async function gApi(url, method, body) {
   } finally { clearTimeout(t); }
 }
 const GS = "https://sheets.googleapis.com/v4/spreadsheets", GD = "https://www.googleapis.com/drive/v3";
-const G_HEAD = ["Date", "Jour", "Semaine", "Poste", "Minutes en plus", "Heures sup", "Pointé", "Modifié (ne pas toucher)"];
+const G_HEAD = ["Date", "Jour", "Semaine", "Poste", "Minutes en plus", "Heures sup", "Pointé", ""];
+const Z_HEAD = ["Date", "Minutes", "Modifié"];
 const W_HEAD = ["Semaine", "Dates", "Poste", "Minutes en plus", "Heures sup"];
 async function gFind() {
   const q = "appProperties has { key='app' and value='postes2x8' } and trashed=false";
   const l = await gApi(GD + "/files?" + new URLSearchParams({ q, orderBy: "createdTime", pageSize: "1", fields: "files(id)" }));
   if (l.files && l.files[0]) return l.files[0].id;
   const tabOf = (id, title) => ({ properties: { sheetId: id, title, gridProperties: { rowCount: 5000, columnCount: 8, frozenRowCount: 1 } } });
-  const f = await gApi(GS, "POST", { properties: { title: "Mes heures sup", locale: "fr_FR" }, sheets: [tabOf(1, "Par semaine"), tabOf(2, "Heures")] });
+  const f = await gApi(GS, "POST", { properties: { title: "Mes heures sup", locale: "fr_FR" }, sheets: [tabOf(2, "Par jour"), tabOf(1, "Par semaine")] });
   await gApi(GD + "/files/" + f.spreadsheetId + "?fields=id", "PATCH", { appProperties: { app: "postes2x8" } });
   return f.spreadsheetId;
 }
-/* Mise en forme, faite une fois : l'onglet du détail s'appelle « Par jour » et passe en premier. */
-const G_FMT = 2;
-function gFormat() {
+/* Trois onglets : « Par jour » et « Par semaine » sont le reflet exact de l'appli, réécrits à chaque copie.
+   « Synchro », caché, garde l'heure de chaque saisie et des effacements, pour accorder plusieurs téléphones.
+   Remet en place ce qui manque, et reprend les tableaux d'avant « Synchro ». Rend le nombre d'anciennes lignes. */
+const G_FMT = 3, G_TABS = { 1: "Par semaine", 2: "Par jour", 3: "Synchro" };
+const gGet = range => gApi(`${GS}/${G.sheet}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`).then(r => r.values || []);
+async function gFormat() {
+  const have = {}, req = []; let old = 0;
+  for (const t of (await gApi(`${GS}/${G.sheet}?fields=sheets.properties(sheetId,title)`)).sheets) have[t.properties.sheetId] = t.properties.title;
+  if (!have[3] && have[2]) {
+    const rows = await gGet("'" + have[2].replace(/'/g, "''") + "'!A2:H5000"), log = {};
+    for (const r of rows) if (r && r[0]) log[r[0]] = { m: r[4], t: r[7] };
+    old = rows.length;
+    if (mergeIn({ log }).changed) { save(); renderAll(); }
+  }
+  for (const id of [2, 1, 3]) if (!have[id]) req.push({ addSheet: { properties: { sheetId: id, title: G_TABS[id], hidden: id === 3, gridProperties: { rowCount: 5000, columnCount: 8, frozenRowCount: 1 } } } });
   const head = id => ({ repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { backgroundColor: { red: .83, green: .03, blue: .07 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
   const dec2 = (id, a, b) => ({ repeatCell: { range: { sheetId: id, startRowIndex: 1, startColumnIndex: a, endColumnIndex: b }, cell: { userEnteredFormat: { numberFormat: { type: "NUMBER", pattern: "0.00" } } }, fields: "userEnteredFormat.numberFormat" } });
   const col = (id, a, b, properties) => ({ updateDimensionProperties: { range: { sheetId: id, dimension: "COLUMNS", startIndex: a, endIndex: b }, properties, fields: Object.keys(properties).join() } });
-  return gApi(`${GS}/${G.sheet}:batchUpdate`, "POST", { requests: [
-    { updateSheetProperties: { properties: { sheetId: 2, title: "Par jour", index: 0 }, fields: "title,index" } },
-    head(2), head(1), dec2(2, 5, 7), dec2(1, 4, 5), col(2, 1, 2, { pixelSize: 170 }), col(1, 1, 2, { pixelSize: 170 }), col(2, 7, 8, { hiddenByUser: true })] });
+  for (const id of [1, 2, 3]) if (have[id] && have[id] !== G_TABS[id]) req.push({ updateSheetProperties: { properties: { sheetId: id, title: G_TABS[id] }, fields: "title" } });
+  req.push({ updateSheetProperties: { properties: { sheetId: 2, index: 0 }, fields: "index" } },
+    head(2), head(1), dec2(2, 5, 7), dec2(1, 4, 5), col(2, 1, 2, { pixelSize: 170 }), col(1, 1, 2, { pixelSize: 170 }), col(2, 7, 8, { hiddenByUser: false }));
+  await gApi(`${GS}/${G.sheet}:batchUpdate`, "POST", { requests: req });
+  return old;
 }
 function gRows() {
-  const days = Object.keys(S.log).filter(k => fromKey(k) !== null).sort().reverse(), weeks = {};
+  const all = Object.keys(S.log).filter(k => fromKey(k) !== null).sort().reverse(), days = all.filter(k => S.log[k].m), weeks = {};
   const h = days.map(k => {
     const n = fromKey(k), m = S.log[k].m, mon = monday(n);
-    if (m) { const w = weeks[mon] = weeks[mon] || [parts(mon + 3).y + "-S" + p2(isoWeek(mon)), range(mon), NOM[shiftOf(mon)], 0, weekSup(mon)]; w[3] += m; }
-    return [k, JOURS[parts(n).wd] + " " + parts(n).d + " " + MOISC[parts(n).m - 1], parts(mon + 3).y + "-S" + p2(isoWeek(n)), NOM[shiftOf(mon)], m, hund(m), r2(base(n) + hund(m)), S.log[k].t];
+    { const w = weeks[mon] = weeks[mon] || [parts(mon + 3).y + "-S" + p2(isoWeek(mon)), range(mon), NOM[shiftOf(mon)], 0, weekSup(mon)]; w[3] += m; }
+    return [k, JOURS[parts(n).wd] + " " + parts(n).d + " " + MOISC[parts(n).m - 1], parts(mon + 3).y + "-S" + p2(isoWeek(n)), NOM[shiftOf(mon)], m, hund(m), r2(base(n) + hund(m)), ""];
   });
-  return { h, w: Object.keys(weeks).sort((a, b) => b - a).map(k => weeks[k]) };
+  return { h, z: all.map(k => [k, S.log[k].m, S.log[k].t]), w: Object.keys(weeks).sort((a, b) => b - a).map(k => weeks[k]) };
 }
 async function gSync() {
   if (!gAvail || !G.on || gBusy) return;
@@ -802,26 +817,24 @@ async function gSync() {
   try {
     if (!G.mail) { G.mail = (await gApi(GD + "/about?fields=user(emailAddress)")).user.emailAddress || ""; }
     if (!G.sheet) G.sheet = await gFind();
-    const fresh = G.fmt !== G_FMT;
-    if (fresh) await gFormat();
-    const cur = await gApi(`${GS}/${G.sheet}/values/${encodeURIComponent("'Par jour'!A2:H5000")}?valueRenderOption=UNFORMATTED_VALUE`);
-    const rows = cur.values || [], log = {};
-    for (const r of rows) if (r && r[0]) log[r[0]] = { m: r[4], t: r[7] };
-    const res = mergeIn({ log });
-    if (res.changed) { save(); renderAll(); }
-    if (Object.keys(res.push.log).length || !rows.length || fresh || G.team !== S.team) {
-      const o = gRows(), pad = (a, head, n) => { const v = [head, ...a]; while (v.length <= n) v.push(head.map(() => "")); return v; };
-      const n = Math.max(rows.length, G.rows);
-      await gApi(`${GS}/${G.sheet}/values:batchUpdate`, "POST", { valueInputOption: "RAW", data: [
-        { range: "'Par jour'!A1", values: pad(o.h, G_HEAD, n) }, { range: "'Par semaine'!A1", values: pad(o.w, W_HEAD, n) }] });
-      G.rows = o.h.length; G.team = S.team; G.fmt = G_FMT;
-    }
+    let n = G.rows;
+    if (G.fmt !== G_FMT) { n = Math.max(n, await gFormat()); G.fmt = G_FMT; }
+    const rows = await gGet("Synchro!A2:C5000"), log = {};
+    for (const r of rows) if (r && r[0]) log[r[0]] = { m: r[1], t: r[2] };
+    if (mergeIn({ log }).changed) { save(); renderAll(); }
+    /* On réécrit tout, avec des lignes vides en dessous pour recouvrir ce qui a été effacé. */
+    const o = gRows(), pad = (a, head) => { const v = [head, ...a]; while (v.length <= n) v.push(head.map(() => "")); return v; };
+    n = Math.max(n, rows.length);
+    await gApi(`${GS}/${G.sheet}/values:batchUpdate`, "POST", { valueInputOption: "RAW", data: [
+      { range: "'Par jour'!A1", values: pad(o.h, G_HEAD) }, { range: "'Par semaine'!A1", values: pad(o.w, W_HEAD) }, { range: "Synchro!A1", values: pad(o.z, Z_HEAD) }] });
+    G.rows = o.z.length;
     if (G.on) G.last = Date.now();
     if (G.dirty) again = 1500;
   } catch (e) {
     G.dirty = true;
     if (e.status === 401) { G.tok = ""; again = 500; }
     else if (e.status === 404 && G.sheet) { G.sheet = ""; G.rows = 0; G.fmt = 0; again = 1500; }
+    else if (e.status === 400 && G.fmt) { G.fmt = 0; again = 1500; }     // onglet supprimé ou renommé : on le remet
     else { gErr = e.off ? `« ${e.off} » n'est pas activée dans le projet Google Cloud de l'appli. Nouvel essai automatique chaque minute.` : e.status === 403 ? "Google refuse l'accès au tableau. Essaie de déconnecter puis reconnecter." : "Le tableau ne répond pas. Nouvel essai plus tard."; again = 60000; }
   }
   gBusy = false; gSave(); syncText();
@@ -832,13 +845,13 @@ async function gRenew() {
   clearTimeout(gTimer);
   if (!G.on || !G.dirty || G.need || gTok()) return;
   const later = ms => { clearTimeout(gTimer); gTimer = setTimeout(gSync, ms); };
-  const quiet = () => !document.hidden && navigator.onLine && !document.querySelector("dialog[open]") && !$("q").value && $("toast").hidden;
+  const quiet = () => !document.hidden && navigator.onLine && !document.querySelector("dialog[open]") && !$("q").value && Date.now() - gKey > 2500;
   if (Date.now() - G.tried < 60000) return later(61000 - (Date.now() - G.tried));
-  if (!quiet()) return later(3000);
+  if (!quiet()) return later(1000);
   try { await fetch(gHome(), { method: "HEAD", cache: "no-store" }); } catch (e) { return later(60000); }
-  if (quiet()) gLogin(true); else later(3000);
+  if (quiet()) gLogin(true); else later(1000);
 }
-function gTouch() { if (!gAvail || !G.on) return; G.dirty = true; gSave(); clearTimeout(gTimer); gTimer = setTimeout(gSync, 1500); }
+function gTouch() { if (!gAvail || !G.on) return; G.dirty = true; gKey = Date.now(); gSave(); clearTimeout(gTimer); gTimer = setTimeout(gSync, 1500); }
 function gText() {
   $("priv").hidden = !topLevel;
   $("gSet").hidden = !gAvail; $("gSet").style.display = gAvail ? "flex" : "none";
@@ -861,10 +874,18 @@ $("gOff").addEventListener("click", () => {
   if (gBusy) { gErr = "Une copie est en cours. Réessaie dans quelques secondes."; gText(); return; }
   const t = gTok(); clearTimeout(gTimer);
   if (t) fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(t), { method: "POST", mode: "no-cors" }).catch(() => {});
-  Object.assign(G, { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, rows: 0, team: -1, fmt: 0 });
+  Object.assign(G, { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, rows: 0, fmt: 0, undo: null });
   gErr = "Le tableau reste dans ton Drive."; gSave(); syncText();
 });
 addEventListener("online", () => { if (G.dirty) gSync(); });
+for (const ev of ["keydown", "pointerdown"]) document.addEventListener(ev, () => { gKey = Date.now(); }, true);
+/* L'appli ouverte dans une autre fenêtre (retour de Google compris) : on reprend ce qu'elle a enregistré. */
+addEventListener("storage", e => {
+  try {
+    if (e.key === GKEY && e.newValue) { Object.assign(G, JSON.parse(e.newValue)); syncText(); }
+    if (e.key === KEY && e.newValue && mergeIn(JSON.parse(e.newValue)).changed) renderAll();
+  } catch (x) {}
+});
 document.addEventListener("visibilitychange", () => { if (G.dirty) gSync(); });
 
 /* ---------- Démarrage ---------- */
@@ -874,7 +895,8 @@ function start(saved) {
   show(TABS.includes(h) ? h : (saved && TABS.includes(saved.tab) ? saved.tab : "poste"));
   if (saved && typeof saved.draft === "string") $("q").value = saved.draft;
   if (!S.teamT) $("dlgTeam").showModal();
-  initCloud(); gAsk(); if (G.dirty) gSync();
+  if (G.undo) { const u = G.undo; G.undo = null; gSave(); if (Date.now() - u.at < 20000) { undo = { day: u.day, prev: u.prev }; toast(u.txt, true); } }
+  initCloud(); gAsk(); if (gAvail && G.on && G.fmt !== G_FMT) G.dirty = true; if (G.dirty) gSync();
   if (gErr) { $("btnSet").click(); }
   setInterval(() => { const t = todayDn(); if (t !== today) { today = t; renderAll(); } }, 30000);
   document.addEventListener("visibilitychange", () => { const t = todayDn(); if (!document.hidden && t !== today) { today = t; renderAll(); } });
