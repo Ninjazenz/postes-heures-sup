@@ -217,6 +217,7 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
       <div class="card" id="nudge" hidden style="display:none"><p class="hint" id="nudgeTxt"></p><button class="btn ghost" type="button" id="nudgeBtn">Sauvegarder maintenant</button></div>
       <div id="hist"></div>
     </section>
+    <p class="hint" id="about" hidden>Projet personnel, sans lien avec une entreprise ni avec Google. <a href="confidentialite.html" style="color:inherit">Confidentialité</a></p>
   </main>
 
   <nav class="tabs" aria-label="Écrans">
@@ -256,12 +257,13 @@ legend{padding:0;margin-bottom:8px;font:700 13px/1.2 var(--body);text-transform:
 
 <dialog id="dlgG" aria-labelledby="gTitle">
   <div class="sheet">
-    <h3 id="gTitle">Garder tes heures dans ton Google Sheets ?</h3>
-    <p class="sub">L'appli crée un tableau dans ton Google Drive et y copie tes heures toute seule. Sur un nouveau téléphone, tu te reconnectes et tu retrouves tout.</p>
-    <p class="sub">Le tableau est à toi : aucun collègue ne peut le lire. L'appli n'a accès qu'à ce fichier, pas au reste de ton Drive.</p>
+    <h3 id="gTitle">Copier tes heures dans ton Google Sheets</h3>
+    <p class="sub">Facultatif : l'appli marche très bien sans. Elle crée un tableau dans ton Google Drive et y copie tes heures. Elle n'a accès qu'à ce fichier, et aucun collègue ne peut le lire.</p>
+    <p class="sub">Tu vas quitter l'appli pour la page officielle de Google, <b>accounts.google.com</b>. Ton mot de passe se tape uniquement là-bas : cette appli ne le demande jamais et ne le voit jamais.</p>
+    <a class="link" href="confidentialite.html">Règles de confidentialité</a>
     <div class="btn-row">
-      <button class="btn" type="button" id="gYes">Connecter Google</button>
-      <button class="btn ghost" type="button" id="gNo">Non merci</button>
+      <button class="btn" type="button" id="gYes">Continuer vers Google</button>
+      <button class="btn ghost" type="button" id="gNo">Annuler</button>
     </div>
   </div>
 </dialog>
@@ -607,7 +609,7 @@ const iosTab = topLevel && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navi
 function syncText() {
   $("syncTxt").textContent = !canStore
     ? "Ce navigateur refuse d'enregistrer : tes heures disparaîtront en fermant la page. Sauvegarde-les avant de partir."
-    : (gOk() ? "Tes heures sont gardées sur ce téléphone et copiées toutes seules dans ton Google Sheets."
+    : (gOk() ? "Tes heures sont gardées sur ce téléphone et copiées dans ton Google Sheets."
       : cloud === "on" ? "Tes heures sont gardées sur ce téléphone et sur ton compte Claude."
       : "Tes heures sont gardées sur ce téléphone seulement : si tu vides les données du navigateur, désinstalles l'appli ou changes de téléphone, elles partent.")
       + " Dernière sauvegarde à la main : " + bkLabel() + ".";
@@ -615,11 +617,11 @@ function syncText() {
 }
 function renderNudge() {
   const n = $("nudge"), t = lastBk(), late = t ? Date.now() - t > 30 * DAY : entries() >= 3;
-  const lost = gAvail && G.on && G.need;
-  $("nudgeBtn").textContent = lost ? "Reconnecter Google" : "Sauvegarder maintenant";
+  const wait = gWait(), lost = wait || gAvail && G.on && G.need;
+  $("nudgeBtn").textContent = wait ? "Copier dans mon tableau" : lost ? "Reconnecter Google" : "Sauvegarder maintenant";
   const on = lost || iosTab || (!canStore && entries() > 0) || (late && entries() > 0 && cloud !== "on" && !gOk());
   n.hidden = !on; n.style.display = on ? "flex" : "none";
-  $("nudgeTxt").textContent = lost ? "Google demande de te reconnecter. En attendant, tes heures restent sur ce téléphone et ne sont plus copiées dans ton tableau." : iosTab
+  $("nudgeTxt").textContent = wait ? "Des modifications attendent d'être copiées. L'accès donné par Google dure environ une heure : touche le bouton pour le renouveler sur accounts.google.com." : lost ? "Google demande de te reconnecter. En attendant, tes heures restent sur ce téléphone et ne sont plus copiées dans ton tableau." : iosTab
     ? "Sur iPhone, installe l'appli : bouton Partager, puis « Sur l'écran d'accueil ». Dans Safari seul, tes heures peuvent s'effacer après 7 jours sans visite. L'appli installée démarre vide : sauvegarde ici, restaure là-bas."
     : "Tes heures ne sont gardées que sur ce téléphone. Dernière sauvegarde : " + bkLabel() + ".";
 }
@@ -656,7 +658,7 @@ $("bkCopy").addEventListener("click", () => {
       err => { if (!err || err.name !== "AbortError") copy(); });
   } else copy();
 });
-$("nudgeBtn").addEventListener("click", () => gAvail && G.on && G.need ? gLogin(false) : $("btnSet").click());
+$("nudgeBtn").addEventListener("click", () => gAvail && G.on && (G.need || gWait()) ? gLogin() : $("btnSet").click());
 $("bkShow").addEventListener("click", () => { box(true, "in"); $("bkMsg").textContent = ""; });
 $("bkDo").addEventListener("click", () => {
   let r = null;
@@ -716,27 +718,27 @@ async function initCloud() {
 }
 
 /* ---------- Copie dans le Google Sheets de chacun (site seulement) ----------
-   Connexion par redirection, sans serveur. Google donne un accès d'environ une heure ; quand il a expiré et
-   qu'il y a quelque chose à copier, l'appli fait un aller-retour muet (prompt=none) pour en obtenir un nouveau.
+   Connexion par redirection, sans serveur. Google donne un accès d'environ une heure ; quand il a expiré,
+   les heures attendent sur le téléphone. On ne part chez Google que si la personne touche un bouton, jamais tout seul.
    Autorisation « drive.file » : l'appli ne voit que le fichier qu'elle a créé. */
 const GKEY = "postes2x8.google";
 const gAvail = topLevel && !!GOOGLE_ID;
-const G = { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, asked: false, state: "", tab: "", rows: 0, fmt: 0, undo: null };
-let gKey = 0, gBusy = false, gTimer = 0, gErr = "";
+const G = { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, state: "", tab: "", rows: 0, fmt: 0, undo: null };
+let gBusy = false, gTimer = 0, gErr = "";
 try { Object.assign(G, JSON.parse(localStorage.getItem(GKEY) || "{}")); } catch (e) {}
 const gSave = () => { try { localStorage.setItem(GKEY, JSON.stringify(G)); return true; } catch (e) { return false; } };
 const gTok = () => G.tok && Date.now() < G.exp ? G.tok : "";
 const gOk = () => gAvail && G.on && !G.need && G.last > 0 && Date.now() - G.last < 30 * DAY;
+const gWait = () => gAvail && G.on && G.dirty && !G.need && !gTok();      // des heures à copier, mais accès expiré
 const gHome = () => location.origin + location.pathname.replace(/index\.html$/, "");
-function gLogin(silent) {
+function gLogin() {
   G.state = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, "0")).join("");
-  G.tab = tab; G.tried = Date.now(); G.undo = undo && !$("toast").hidden ? { ...undo, txt: $("toastTxt").textContent, at: Date.now() } : null;
+  G.tab = tab; G.undo = undo && !$("toast").hidden ? { ...undo, txt: $("toastTxt").textContent, at: Date.now() } : null;
   if (!gSave()) { gErr = "Ce navigateur refuse d'enregistrer, la connexion ne tiendrait pas."; gText(); return; }
   const q = { client_id: GOOGLE_ID, redirect_uri: gHome(), response_type: "token", scope: "https://www.googleapis.com/auth/drive.file", state: G.state };
   if (G.mail) q.login_hint = G.mail;
-  if (silent) q.prompt = "none"; else if (!G.mail) q.prompt = "select_account";
-  const u = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams(q);
-  if (silent) location.replace(u); else location.assign(u);
+  if (!G.mail) q.prompt = "select_account";
+  location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams(q));
 }
 /* Retour de Google : l'accès arrive dans l'ancre de l'adresse, qu'on efface aussitôt. */
 function gReturn() {
@@ -744,10 +746,10 @@ function gReturn() {
   const q = new URLSearchParams(location.hash.slice(1)), mine = G.state && q.get("state") === G.state;
   history.replaceState(null, "", location.pathname + "#" + (G.tab || "poste"));
   if (!gAvail || !mine) return;
-  G.state = ""; G.asked = true;
+  G.state = "";
   if (q.get("access_token") && (q.get("scope") || "").includes("drive.file")) {
     G.tok = q.get("access_token"); G.exp = Date.now() + (Math.max(300, +q.get("expires_in") || 3600) - 120) * 1000;
-    G.on = true; G.need = false; G.asked = true; G.dirty = true;
+    G.on = true; G.need = false; G.dirty = true;
   } else if (G.on) G.need = true;
   else gErr = q.get("error") === "access_denied" ? "Tu as refusé l'accès. Rien n'a été connecté." : "Google n'a pas donné l'accès au tableau. Réessaie en laissant la case cochée.";
   gSave();
@@ -812,7 +814,7 @@ function gRows() {
 async function gSync() {
   if (!gAvail || !G.on || gBusy) return;
   clearTimeout(gTimer);
-  if (!gTok()) { gRenew(); return; }
+  if (!gTok()) { syncText(); return; }
   gBusy = true; gErr = ""; G.dirty = false; gText();
   let again = 0;
   try {
@@ -841,18 +843,7 @@ async function gSync() {
   gBusy = false; gSave(); syncText();
   if (again && G.on) gTimer = setTimeout(gSync, again);
 }
-/* Renouvellement muet : seulement s'il y a à copier, réseau présent, et rien en cours à l'écran. */
-async function gRenew() {
-  clearTimeout(gTimer);
-  if (!G.on || !G.dirty || G.need || gTok()) return;
-  const later = ms => { clearTimeout(gTimer); gTimer = setTimeout(gSync, ms); };
-  const quiet = () => !document.hidden && navigator.onLine && !document.querySelector("dialog[open]") && !$("q").value && Date.now() - gKey > 2500;
-  if (Date.now() - G.tried < 60000) return later(61000 - (Date.now() - G.tried));
-  if (!quiet()) return later(1000);
-  try { await fetch(gHome(), { method: "HEAD", cache: "no-store" }); } catch (e) { return later(60000); }
-  if (quiet()) gLogin(true); else later(1000);
-}
-function gTouch() { if (!gAvail || !G.on) return; G.dirty = true; gKey = Date.now(); gSave(); clearTimeout(gTimer); gTimer = setTimeout(gSync, 1500); }
+function gTouch() { if (!gAvail || !G.on) return; G.dirty = true; gSave(); clearTimeout(gTimer); gTimer = setTimeout(gSync, 1500); }
 function gText() {
   $("priv").hidden = !topLevel;
   $("gSet").hidden = !gAvail; $("gSet").style.display = gAvail ? "flex" : "none";
@@ -865,21 +856,17 @@ function gText() {
   $("gOff").hidden = !G.on; $("gLink").hidden = !G.on || !G.sheet;
   if (G.sheet) $("gLink").href = "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(G.sheet);
 }
-function gAsk() { if (gAvail && !G.on && !G.asked && S.teamT && !iosTab && !$("dlgG").open) $("dlgG").showModal(); }
-$("gYes").addEventListener("click", () => gLogin(false));
+$("gYes").addEventListener("click", gLogin);
 $("gNo").addEventListener("click", () => $("dlgG").close());
-$("dlgG").addEventListener("close", () => { G.asked = true; gSave(); });
-$("dlgTeam").addEventListener("close", gAsk);
-$("gMain").addEventListener("click", () => { if (G.on && !G.need && gTok()) { G.dirty = true; gSync(); } else gLogin(false); });
+$("gMain").addEventListener("click", () => { if (G.on && !G.need && gTok()) { G.dirty = true; gSync(); } else if (G.on) gLogin(); else { $("dlgSet").close(); $("dlgG").showModal(); } });
 $("gOff").addEventListener("click", () => {
   if (gBusy) { gErr = "Une copie est en cours. Réessaie dans quelques secondes."; gText(); return; }
   const t = gTok(); clearTimeout(gTimer);
   if (t) fetch("https://oauth2.googleapis.com/revoke?token=" + encodeURIComponent(t), { method: "POST", mode: "no-cors" }).catch(() => {});
-  Object.assign(G, { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, tried: 0, rows: 0, fmt: 0, undo: null });
+  Object.assign(G, { on: false, mail: "", sheet: "", tok: "", exp: 0, last: 0, dirty: false, need: false, rows: 0, fmt: 0, undo: null });
   gErr = "Le tableau reste dans ton Drive."; gSave(); syncText();
 });
 addEventListener("online", () => { if (G.dirty) gSync(); });
-for (const ev of ["keydown", "pointerdown"]) document.addEventListener(ev, () => { gKey = Date.now(); }, true);
 /* L'appli ouverte dans une autre fenêtre (retour de Google compris) : on reprend ce qu'elle a enregistré. */
 addEventListener("storage", e => {
   try {
@@ -891,13 +878,14 @@ document.addEventListener("visibilitychange", () => { if (G.dirty) gSync(); });
 
 /* ---------- Démarrage ---------- */
 function start(saved) {
+  $("about").hidden = !topLevel;
   gReturn(); load(); renderAll();
   const h = location.hash.slice(1);
   show(TABS.includes(h) ? h : (saved && TABS.includes(saved.tab) ? saved.tab : "poste"));
   if (saved && typeof saved.draft === "string") $("q").value = saved.draft;
   if (!S.teamT) $("dlgTeam").showModal();
   if (G.undo) { const u = G.undo; G.undo = null; gSave(); if (Date.now() - u.at < 20000) { undo = { day: u.day, prev: u.prev }; toast(u.txt, true); } }
-  initCloud(); gAsk(); if (gAvail && G.on && G.fmt !== G_FMT) G.dirty = true; if (G.dirty) gSync();
+  initCloud(); if (gAvail && G.on && G.fmt !== G_FMT) G.dirty = true; if (G.dirty) gSync();
   if (gErr) { $("btnSet").click(); }
   setInterval(() => { const t = todayDn(); if (t !== today) { today = t; renderAll(); } }, 30000);
   document.addEventListener("visibilitychange", () => { const t = todayDn(); if (!document.hidden && t !== today) { today = t; renderAll(); } });
